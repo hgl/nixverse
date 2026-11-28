@@ -24,6 +24,9 @@ let
           modules = [
             ./modules/nixos/assertions.nix
             ./modules/nixos/meta.nix
+            {
+              users = lib.mapAttrs (key: paths: { }) homeFiles;
+            }
           ]
           ++ map (
             def:
@@ -121,7 +124,7 @@ let
         sops.defaultSopsFile = lib.mkDefault secretsPaths;
       }
     )
-    ++ lib.optional (homeFiles != { }) (
+    ++ lib.optional (enabledHomeFiles != { }) (
       assert lib.assertMsg (inputs' ? home-manager)
         "Missing the flake input home-manager-${channel}${
           lib.optionalString (channel != "unstable") "-${os}"
@@ -146,12 +149,15 @@ let
               modules' = getUserModules "home";
               nodes = userNodes;
             };
-            users = lib.mapAttrs (userName: paths: {
-              imports = paths;
-              _module.args = {
-                inherit pkgs';
-              };
-            }) homeFiles;
+            users = lib.mapAttrs' (
+              key: paths:
+              lib.nameValuePair metaConfig.users.${key}.name {
+                imports = paths;
+                _module.args = {
+                  inherit pkgs';
+                };
+              }
+            ) enabledHomeFiles;
           };
         }
       )
@@ -220,6 +226,19 @@ let
       "${rawNode.privatePath}/users"
     ]
   ) [ "home" ];
+  enabledHomeFiles =
+    let
+      enabled = lib.filterAttrs (key: paths: metaConfig.users.${key}.enable) homeFiles;
+      keysByName = lib.groupBy (key: metaConfig.users.${key}.name) (lib.attrNames enabled);
+      collisions = lib.filterAttrs (name: keys: lib.length keys > 1) keysByName;
+    in
+    assert lib.assertMsg (collisions == { })
+      "Host `${hostName}` maps multiple user profiles to the same user name: ${
+        lib.concatStringsSep "; " (
+          lib.mapAttrsToList (name: keys: "${lib.concatStringsSep ", " keys} -> ${name}") collisions
+        )
+      }";
+    enabled;
 in
 lib.removeAttrs rawNode [
   "createdByGroup"

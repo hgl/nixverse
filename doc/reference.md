@@ -193,6 +193,14 @@ Optional
   - **Type**: list of strings
   - **Default**: `[]`
   - **Example**: `[ "StrictHostKeyChecking=no" ]`
+- `users.<profile>.name`
+  - The user name the Home Manager profile `<profile>` (i.e., `users/<profile>/` directories) is applied to on this node. See [Defining Home Manager Configurations](#defining-home-manager-configurations).
+  - **Type**: string
+  - **Default**: `<profile>`
+- `users.<profile>.enable`
+  - Whether to apply the Home Manager profile `<profile>` on this node.
+  - **Type**: boolean
+  - **Default**: `true`
 - `install.targetHost`
   - Install NixOS to this node when running `nixverse node install`.
   - **Type**: string
@@ -616,11 +624,30 @@ Modules can also be grouped in bundles at `bundles/<bundle>/modules/<type>/<name
 
 A home manager configuration can be defined by these files:
 
-- `nodes/<node>/home/<user>/home.nix`: contains the home manager configuration for `<user>`, available to `<node>`.
-- `nodes/<group>/common/home/<user>/home.nix`: contains the home manager configuration for `<user>`, available to all `<group>`'s descendant nodes.
-- `nodes/<group>/<node>/home/<user>/home.nix`: contains the home manager configuration for `<user>`, available toy `<node>`.
+- `nodes/<node>/users/<profile>/home.nix`: contains the home manager configuration for `<profile>`, available to `<node>`.
+- `nodes/<group>/common/users/<profile>/home.nix`: contains the home manager configuration for `<profile>`, available to all `<group>`'s descendant nodes.
+- `nodes/<group>/<node>/users/<profile>/home.nix`: contains the home manager configuration for `<profile>`, available to `<node>`.
 
 The above files can co-exist, and they are all auto-imported. Nixverse will also import the home manager module and configurate it appropriately. When one of these files exists, make sure the a `home-manager` flake input (after renaming) exist.
+
+By default, a profile is applied to the user of the same name. To share a profile among nodes that use different user names, set `users.<profile>.name` in the node's meta configuration:
+
+```nix
+# nodes/pcs/group.nix
+{
+  common =
+    { lib, ... }:
+    {
+      users.main.name = lib.mkDefault "alice";
+    };
+  laptop = { };
+  work-laptop = {
+    users.main.name = "alice.smith";
+  };
+}
+```
+
+`nodes/pcs/common/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `nodes.current.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${nodes.current.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
 
 The arguments `nodes`, `inputs` and `pkgs'` are available to the home manager configuration too. And the `modules'` argument contains the modules defined in `modules/home` (see above).
 

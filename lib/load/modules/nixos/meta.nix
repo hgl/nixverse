@@ -55,6 +55,26 @@ in
       };
       default = { };
     };
+    users = mkOption {
+      type = types.attrsOf (
+        types.submodule (
+          { name, ... }:
+          {
+            options = {
+              name = mkOption {
+                type = types.nonEmptyStr;
+                default = name;
+              };
+              enable = mkOption {
+                type = types.bool;
+                default = true;
+              };
+            };
+          }
+        )
+      );
+      default = { };
+    };
     install = mkOption {
       type = types.submodule {
         options = {
