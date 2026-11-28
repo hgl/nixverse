@@ -7,6 +7,7 @@
   userFlakePath,
   userLib,
   getUserPkgs,
+  getNodeTests,
   systems,
   userNodes,
   userOutputsNodes,
@@ -244,6 +245,7 @@ let
           lib'
           userNodes
           nodes
+          getNodeTests
           ;
         inherit (userFlake) inputs;
         getSecrets = import ./getSecrets.nix {

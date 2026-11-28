@@ -75,6 +75,27 @@ let
       userBundleNames
       ;
   };
+  userTests = import ./getUserTests.nix {
+    inherit
+      lib
+      lib'
+      userFlakePath
+      userBundleNames
+      ;
+  };
+  getNodeTests = import ./getNodeTests.nix {
+    inherit
+      lib
+      userFlakePath
+      userLib
+      userTests
+      getUserInputs
+      getUserModules
+      getUserPkgs
+      userNodes
+      nodes
+      ;
+  };
   userOutputsNodes = lib.mapAttrs (
     _: node:
     {
@@ -161,6 +182,7 @@ let
       userFlakePath
       userLib
       getUserPkgs
+      getNodeTests
       systems
       nodes
       userNodes

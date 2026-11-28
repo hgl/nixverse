@@ -25,6 +25,7 @@ Table of Contents
 1. [Defining Custom Lib Functions](#defining-custom-lib-functions)
 1. [Defining Custom Packages](#defining-custom-packages)
 1. [Defining Custom Modules](#defining-custom-modules)
+1. [Defining Tests](#defining-tests)
 1. [Defining Home Manager Configurations](#defining-home-manager-configurations)
 1. [Secrets Management](#secrets-management)
    1. [Sops Secrets and Cascading](#sops-secrets-and-cascading)
@@ -620,6 +621,86 @@ Modules can also be grouped in bundles at `bundles/<bundle>/modules/<type>/<name
 }
 ```
 
+## Defining Tests
+
+Tests live in a `tests` directory next to the package, module or bundle they test, in your flake or its `private` directory:
+
+| What's tested | Where its tests go                                  |
+| ------------- | --------------------------------------------------- |
+| a package     | `pkgs/<name>/tests/<test>.nix`                      |
+| a module      | `modules/<type>/<name>/tests/<test>.nix`            |
+| a bundle      | `bundles/<bundle>/tests/<test>.nix`                 |
+
+Packages and modules in bundles keep their tests next to them too, like `bundles/<bundle>/modules/<type>/<name>/tests/<test>.nix`. A test can also be a directory with a `default.nix`, for example to keep fixtures next to it. Packages and modules need the directory form (`<name>/default.nix`) to have tests.
+
+Tests are run per node, with `nixverse node check <name>...`, where `<name>...` can be one or more node or group names. A test runs for a node when the node uses what it tests:
+
+- a module's tests, when the node's configuration imports the module
+- a package's tests, when the node's system depends on the package, however it's used
+- a bundle's tests, when the node uses any of the bundle's modules or packages
+
+Each test is built with the node's nixpkgs, channel and system. Nodes that would run a test identically share one run. Tests don't appear in your flake's outputs, so `nix flake check` only runs the checks you define yourself.
+
+A test is one of two kinds, the same as in nixpkgs:
+
+- A NixOS VM test is a NixOS test module, like those in nixpkgs' `nixos/tests`, which Nixverse runs with nixpkgs' [`runNixOSTest`](https://nixos.org/manual/nixpkgs/unstable/#tester-runNixOSTest). It's skipped for a node that isn't NixOS.
+- Any other test is a function called like a package, returning a derivation that builds only if the test passes.
+
+Both get these arguments besides nixpkgs' own:
+
+- `node`: the node being checked, including its evaluated `config`, so a test can use the node's real settings
+- `pkgs'`, `lib'`, `inputs'` and `modules'`: as in the node's configuration
+
+The machines of a NixOS VM test get `pkgs'`, `lib'`, `inputs'` and `modules'` too, like a node's configuration. The test framework's own `nodes` argument stays the test's machines.
+
+A test called like a package also gets:
+
+- `runNixOSTest`: runs a NixOS test module, for a test that needs to build one itself. It returns `null`, skipping the test, for a node that isn't NixOS.
+- `runDarwinTest`: nix-darwin can't boot a VM, so like nix-darwin's own tests, this builds a nix-darwin system from a module and runs the module's `test` shell script against the built system, available as `config.out`. It returns `null`, skipping the test, for a node that isn't nix-darwin.
+
+Nixverse treats a test as a NixOS test module when it's an attribute set, takes the test framework's `config` or `nodes` arguments, or returns a `testScript` instead of a derivation.
+
+Tests should be pure: put their data next to them, or build it in the test.
+
+```nix
+# modules/nixos/greeter/tests/starts.nix
+{ modules', ... }:
+{
+  name = "greeter-starts";
+  nodes.machine = {
+    imports = [ modules'.greeter ];
+    services.greeter.enable = true;
+  };
+  testScript = ''
+    machine.wait_for_unit("greeter.service")
+  '';
+}
+```
+
+```nix
+# pkgs/greet/tests/runs.nix
+{ runCommand, pkgs', ... }:
+runCommand "greet-runs" { } ''
+  ${pkgs'.greet}/bin/greet | grep hi
+  touch $out
+''
+```
+
+```nix
+# modules/darwin/greeter/tests/agent.nix
+{ runDarwinTest, modules', ... }:
+runDarwinTest (
+  { config, ... }:
+  {
+    imports = [ modules'.greeter ];
+    services.greeter.enable = true;
+    test = ''
+      grep greeter ${config.out}/activate
+    '';
+  }
+)
+```
+
 ## Defining Home Manager Configurations
 
 A home manager configuration can be defined by these files:
@@ -780,9 +861,14 @@ Run `nixverse help` to learn about its usage.
 
 The `pkgs'` argument for configurations contains a `nixverse` package. You can put it in configuration `environment.systemPackages` or home manager configuration `home.packages` to make it available on the command line.
 
+### Check Nodes
+
+`nixverse node check <name>...` runs the [tests](#defining-tests) of the packages, modules and bundles the nodes use. Building a test for another system, like NixOS VM tests from a Mac, needs a [remote builder](https://nix.dev/manual/nix/latest/advanced-topics/distributed-builds) for that system with the `nixos-test` feature.
+
 ### Deploy Multiple Nodes in Parallel
 
 After you have specified the `deploy` meta configuration for the nodes you want to deploy with remote deployment values. You can run `nixverse nodes deploy <name>...`, where ` <name>...` can be one or more node or group names, and the result descendant nodes will be deployed in parallel.
+
 
 ### Install NixOS and nix-darwin
 
