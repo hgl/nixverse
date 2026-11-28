@@ -47,10 +47,16 @@
           )
         )
     ) (builtins.readDir ./.);
-  perSystem = {
-    nix-unit = {
-      inputs = lib.removeAttrs inputs [ "self" ];
-      allowNetwork = true;
+  perSystem =
+    { pkgs, ... }:
+    {
+      nix-unit = {
+        inputs = lib.removeAttrs inputs [ "self" ];
+        allowNetwork = true;
+      };
+      # NixOS VM tests, which only run on Linux.
+      checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        deploy-confirm = pkgs.testers.runNixOSTest ./vm/deploy-confirm.nix;
+      };
     };
-  };
 }

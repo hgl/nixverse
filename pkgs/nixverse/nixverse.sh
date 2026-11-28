@@ -4,6 +4,7 @@ set -euo pipefail
 
 export PATH=@path@:$PATH
 default_parallel=10
+default_confirm_timeout=120
 
 cmd_help() {
 	if [[ -z ${1-} ]]; then
@@ -409,12 +410,15 @@ Options:
   -n, --dry-run             use {nixos,darwin}-rebuild build
   --ephemeral               use nixos-rebuild test
   --reboot                  deploy with nixos-rebuild boot, then reboot
+  --confirm-timeout <sec>   seconds a remote node waits after activating to be
+                            reached again before switching back to its previous
+                            system, 0 to not wait (default: $default_confirm_timeout)
   -h, --help                show this help
 EOF
 }
 cmd_node_deploy() {
 	local args
-	args=$(getopt -n nixverse -o 'hnp:' --long 'help,dry-run,parallel:,ephemeral,reboot' -- "$@")
+	args=$(getopt -n nixverse -o 'hnp:' --long 'help,dry-run,parallel:,ephemeral,reboot,confirm-timeout:' -- "$@")
 	eval set -- "$args"
 	unset args
 
@@ -422,8 +426,17 @@ cmd_node_deploy() {
 	local dryRun=false
 	local ephemeral=false
 	local reboot=false
+	local confirmTimeout=$default_confirm_timeout
 	while true; do
 		case $1 in
+		--confirm-timeout)
+			confirmTimeout=$2
+			if [[ ! $confirmTimeout =~ ^[0-9]+$ ]]; then
+				echo >&2 "$1 must specify a number of seconds"
+				return 1
+			fi
+			shift 2
+			;;
 		-p | --parallel)
 			parallel=$2
 			if [[ $parallel = 0 || ! $parallel =~ ^[0-9]+$ ]]; then
@@ -519,6 +532,7 @@ in
       dryRun = $dryRun;
       ephemeral = $ephemeral;
       reboot = $reboot;
+      confirmTimeout = $confirmTimeout;
     }
   );
 }

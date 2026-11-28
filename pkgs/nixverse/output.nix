@@ -230,6 +230,7 @@
       dryRun,
       ephemeral,
       reboot,
+      confirmTimeout,
     }:
     let
       localNodeNames = lib.filter (nodeName: nodes.${nodeName}.deploy.targetHost == null) nodeNames;
@@ -266,6 +267,25 @@
             darwin = "sudo darwin-rebuild ${if dryRun then "build" else "switch"} ${common}";
           }
           .${node.os};
+        # A remote node activating the new system now switches back to the
+        # current one by itself unless the deploy can still reach it afterwards.
+        # A reboot is covered by the boot loader instead.
+        confirm =
+          node.deploy.targetHost != null
+          && node.os == "nixos"
+          && lib.elem rebuildAction [
+            "switch"
+            "test"
+          ]
+          && confirmTimeout > 0;
+        confirmArgs = lib.concatStringsSep " " (
+          [
+            (lib.escapeShellArg node.deploy.targetHost)
+            (lib.escapeShellArg (lib.optionalString node.deploy.useRemoteSudo "sudo"))
+            (toString confirmTimeout)
+          ]
+          ++ sshOpts
+        );
         rebootCommand =
           if node.deploy.targetHost != null then
             "ssh ${lib.concatStringsSep " " sshOpts} ${lib.escapeShellArg node.deploy.targetHost} ${lib.optionalString node.deploy.useRemoteSudo "sudo "}reboot"
@@ -290,7 +310,18 @@
               lib.escapeShellArg (if node.deploy.targetHost != null then node.deploy.targetHost else "")
             } ${lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs"}"
           ]
-          ++ [ rebuild ]
+          ++ (
+            if confirm then
+              [
+                "arm_revert ${confirmArgs}"
+                "status=0"
+                "${rebuild} || status=$?"
+                "confirm_deploy ${confirmArgs}"
+                "exit \"$status\""
+              ]
+            else
+              [ rebuild ]
+          )
           ++ lib.optional reboot rebootCommand
         );
       }
