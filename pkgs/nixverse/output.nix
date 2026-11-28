@@ -281,14 +281,16 @@
       {
         name = nodeName;
         command = lib.concatLines (
-          [
-            "set -e"
-            rebuild
-          ]
-          ++ lib.optionals (node.deploy.targetHost != null) [
+          [ "set -e" ]
+          # Copy the files before activating, so the new generation finds them.
+          # Locally only on NixOS, where the deploy already runs as root.
+          ++ lib.optionals (!dryRun && (node.deploy.targetHost != null || node.os == "nixos")) [
             ". ${lib.escapeShellArg "${nixversePath}/share/nixverse/utils.sh"}"
-            "rsync_fs ${lib.escapeShellArg node.deploy.targetHost} ${lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs"}"
+            "rsync_fs ${
+              lib.escapeShellArg (if node.deploy.targetHost != null then node.deploy.targetHost else "")
+            } ${lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs"}"
           ]
+          ++ [ rebuild ]
           ++ lib.optional reboot rebootCommand
         );
       }

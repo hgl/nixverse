@@ -137,6 +137,8 @@ fs_makefile() {
 	done
 }
 
+# rsync_fs ADDR DIR copies DIR onto the root filesystem of ADDR, or of this
+# machine if ADDR is empty.
 rsync_fs() {
 	local addr=$1
 	local dir=$2
@@ -152,7 +154,7 @@ rsync_fs() {
 	fi
 
 	rsync --recursive --links --perms --times \
-		"$dir/" "$addr:/"
+		"$dir/" "${addr:+$addr:}/"
 }
 
 eval_flake() {
