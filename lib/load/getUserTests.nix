@@ -1,13 +1,15 @@
-# Finds the tests in `tests` directories next to packages, modules and bundles,
-# in the flake and its private directory:
+# Finds the tests in `tests` directories next to packages, modules, roles and
+# bundles, in the flake and its private directory:
 #
 #   pkgs/<name>/tests/<test>.nix                 (also in bundles)
 #   modules/<type>/<name>/tests/<test>.nix       (also in bundles)
+#   bundles/<bundle>/roles/<role>/<type>/tests/<test>.nix
 #   bundles/<bundle>/tests/<test>.nix
 #
 # A test may also be a directory with a default.nix. Each test is identified by
-# what it belongs to, like pkgs/<name>/<test>, and records the packages, and the
-# modules' entry files, whose use by a node makes it apply to that node.
+# what it belongs to, like pkgs/<name>/<test>, or bundles/<bundle>/pkgs/<name>/<test>
+# in a bundle, and records the packages, and the modules' and roles' entry
+# files, whose use by a node makes it apply to that node.
 {
   lib,
   lib',
@@ -24,9 +26,6 @@ let
     userFlakePath
     "${userFlakePath}/private"
   ];
-  bundleDirs = bundleName: map (root: "${root}/bundles/${bundleName}") roots;
-  # Every place packages and modules can live: the roots and each bundle.
-  sources = roots ++ lib.concatMap bundleDirs userBundleNames;
 
   testsIn = dir: lib.mapAttrs (_: paths: lib.head paths) (lib'.genImportPathAttrs [ "${dir}/tests" ]);
 
@@ -48,53 +47,100 @@ let
       lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir))
     );
 
-  packageTests = lib.concatMap (
-    source:
+  # The tests of the packages and modules in a directory, which is a root or a
+  # bundle in it.
+  packageTests =
+    {
+      dir,
+      prefix,
+      bundle,
+    }:
     lib.concatMap (
       name:
       mkTests {
-        prefix = "pkgs/${name}";
-        dir = "${source}/pkgs/${name}";
-        packages = [ name ];
+        prefix = "${prefix}pkgs/${name}";
+        dir = "${dir}/pkgs/${name}";
+        packages = [ { inherit bundle name; } ];
       }
-    ) (subdirs "${source}/pkgs")
-  ) sources;
-
-  moduleTests = lib.concatMap (
-    source:
+    ) (subdirs "${dir}/pkgs");
+  moduleTests =
+    { dir, prefix, ... }:
     lib.concatMap (
       type:
       lib.concatMap (
         name:
         mkTests {
-          prefix = "modules/${type}/${name}";
-          dir = "${source}/modules/${type}/${name}";
-          modules = lib'.optionalPath "${source}/modules/${type}/${name}/default.nix";
+          prefix = "${prefix}modules/${type}/${name}";
+          dir = "${dir}/modules/${type}/${name}";
+          modules = lib'.optionalPath "${dir}/modules/${type}/${name}/default.nix";
         }
-      ) (subdirs "${source}/modules/${type}")
-    ) moduleTypes
-  ) sources;
+      ) (subdirs "${dir}/modules/${type}")
+    ) moduleTypes;
+  roleTests =
+    { dir, prefix, ... }:
+    lib.concatMap (
+      roleName:
+      lib.concatMap (
+        type:
+        mkTests {
+          prefix = "${prefix}roles/${roleName}/${type}";
+          dir = "${dir}/roles/${roleName}/${type}";
+          modules = lib'.optionalPath "${dir}/roles/${roleName}/${type}/default.nix";
+        }
+      ) moduleTypes
+    ) (subdirs "${dir}/roles");
+
+  rootTests = lib.concatMap (
+    dir:
+    let
+      source = {
+        inherit dir;
+        prefix = "";
+        bundle = null;
+      };
+    in
+    packageTests source ++ moduleTests source
+  ) roots;
 
   bundleTests = lib.concatMap (
     bundleName:
     let
-      dirs = bundleDirs bundleName;
+      dirs = map (root: "${root}/bundles/${bundleName}") roots;
       pathsIn = subdir: lib'.genImportPathAttrs (map (dir: "${dir}/${subdir}") dirs);
+      # Everything a node can use of the bundle.
+      packages = map (name: {
+        bundle = bundleName;
+        inherit name;
+      }) (lib.attrNames (pathsIn "pkgs"));
+      modules =
+        lib.concatMap (type: lib.concatLists (lib.attrValues (pathsIn "modules/${type}"))) moduleTypes
+        ++ lib.concatMap (
+          dir:
+          lib.concatMap (
+            roleName: lib.concatMap (type: lib'.optionalImportPath "${dir}/roles/${roleName}" type) moduleTypes
+          ) (subdirs "${dir}/roles")
+        ) dirs;
     in
     lib.concatMap (
       dir:
-      mkTests {
+      let
+        source = {
+          inherit dir;
+          prefix = "bundles/${bundleName}/";
+          bundle = bundleName;
+        };
+      in
+      packageTests source
+      ++ moduleTests source
+      ++ roleTests source
+      ++ mkTests {
         prefix = "bundles/${bundleName}";
-        inherit dir;
-        packages = lib.attrNames (pathsIn "pkgs");
-        modules = lib.concatMap (
-          type: lib.concatLists (lib.attrValues (pathsIn "modules/${type}"))
-        ) moduleTypes;
+        inherit dir packages modules;
       }
     ) dirs
   ) userBundleNames;
 
-  tests = packageTests ++ moduleTests ++ bundleTests;
+  tests = rootTests ++ bundleTests;
   testsById = lib.groupBy (test: test.id) tests;
   duplicates = lib.filterAttrs (_: tests: lib.length tests > 1) testsById;
   duplicate = lib.head (lib.attrValues duplicates);

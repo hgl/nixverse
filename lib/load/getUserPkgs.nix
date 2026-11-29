@@ -1,13 +1,15 @@
+# The custom packages in `pkgs`, built with a nixpkgs, which configurations get
+# as `pkgs'`. A private package replaces the public one with the same name.
+# Bundles' packages build on these, so these can't use them; see
+# getUserBundles.
 {
   lib,
   lib',
   self,
   getUserInputs,
   userFlakePath,
-  userBundleNames,
 }:
-channel:
-pkgs:
+channel: pkgs:
 let
   system = pkgs.stdenv.hostPlatform.system;
   os = if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "nixos";
@@ -19,39 +21,15 @@ let
       ;
     moduleType = os;
   };
-  rootPackagePaths = [
-    "${userFlakePath}/private/pkgs"
-    "${userFlakePath}/pkgs"
-  ];
-  bundlePackagePaths =
-    (map (bundleName: "${userFlakePath}/private/bundles/${bundleName}/pkgs") userBundleNames)
-    ++ (map (bundleName: "${userFlakePath}/bundles/${bundleName}/pkgs") userBundleNames);
-  getPackagePaths = paths: lib'.genImportPathAttrs paths;
-  getPackageDir =
-    packagePath:
-    let
-      packageName = lib.removeSuffix ".nix" (baseNameOf packagePath);
-      packageDir =
-        if lib.hasSuffix "/default.nix" packagePath then
-          lib.removeSuffix "/default.nix" packagePath
-        else
-          lib.removeSuffix "/${packageName}.nix" packagePath;
-    in
-    lib.removePrefix "${userFlakePath}/" packageDir;
-  rootPackages' = getPackagePaths rootPackagePaths;
-  bundlePackages' = getPackagePaths bundlePackagePaths;
-  packageNameCollisions = lib.intersectAttrs rootPackages' bundlePackages';
-  packageNameCollision = lib.head (lib.attrNames packageNameCollisions);
-  rootPackageDir = getPackageDir (lib.head rootPackages'.${packageNameCollision});
-  bundlePackageDir = getPackageDir (lib.head bundlePackages'.${packageNameCollision});
   callPackage = pkgs.newScope {
-    inherit pkgs' lib' inputs';
+    inherit lib' inputs' pkgs';
     nixverse = self.packages.${system}.nixverse;
   };
   pkgs' = lib.mapAttrs (name: paths: callPackage (lib.head paths) { }) (
-    rootPackages' // bundlePackages'
+    lib'.genImportPathAttrs [
+      "${userFlakePath}/private/pkgs"
+      "${userFlakePath}/pkgs"
+    ]
   );
 in
-assert lib.assertMsg (packageNameCollisions == { })
-  "Package `${packageNameCollision}` exists in both `${rootPackageDir}` and `${bundlePackageDir}`";
 pkgs'

@@ -16,31 +16,55 @@ in
   bundles = {
     expr = {
       inherit (nodes.node0.config)
-        bundlePkgInPkgs
-        publicOnlyPkgInPkgs
-        extraPkgInPkgs
+        rootPkg
+        bundlePkg
+        publicOnlyPkg
+        extraPkg
+        folderOnlyPkg
+        usesOthersPkg
+        rootModuleValue
         bundleModuleValue
         publicOnlyModuleValue
         privateModuleValue
-        hasBundleInput
-        folderOnlyPkgInPkgs
         folderOnlyModuleValue
         folderOsModuleValue
         folderOverrideModuleValue
+        hasBundleInput
+        bundlesInRootArgs
         ;
     };
     expected = {
-      bundlePkgInPkgs = "private-x86_64-linux";
-      publicOnlyPkgInPkgs = "public-only-x86_64-linux";
-      extraPkgInPkgs = "extra-x86_64-linux";
+      rootPkg = "root-x86_64-linux";
+      bundlePkg = "private-x86_64-linux";
+      publicOnlyPkg = "public-only-x86_64-linux";
+      extraPkg = "extra-x86_64-linux";
+      folderOnlyPkg = "folder-only-x86_64-linux";
+      usesOthersPkg = "root-x86_64-linux extra-x86_64-linux folder-only-x86_64-linux";
+      rootModuleValue = "root-module";
       bundleModuleValue = "private-module";
       publicOnlyModuleValue = "public-only-module";
       privateModuleValue = "private-only-module";
-      hasBundleInput = false;
-      folderOnlyPkgInPkgs = "folder-only-x86_64-linux";
       folderOnlyModuleValue = "folder-only-module";
       folderOsModuleValue = "folder-os-module";
       folderOverrideModuleValue = "folder-nixos-module";
+      hasBundleInput = false;
+      bundlesInRootArgs = false;
+    };
+  };
+  roles = {
+    expr = {
+      inherit (nodes.node0.config) serverRoleValue roleNames;
+      inherit (nodes.node1.config) clientRoleValue;
+    };
+    expected = {
+      serverRoleValue = "private-server";
+      # Not the role only home configurations can import.
+      roleNames = [
+        "client"
+        "server"
+        "unused"
+      ];
+      clientRoleValue = "client";
     };
   };
 }

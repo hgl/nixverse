@@ -536,7 +536,7 @@ Examples:
 
 Custom packages, available to configuration files from the `pkgs'` argument, are defined in the `pkgs/<name>.nix` or `pkgs/<name>/default.nix` file. Each file should be a function that returns a nix derivation.
 
-Packages can also be grouped in bundles at `bundles/<bundle>/pkgs/<name>.nix` or `bundles/<bundle>/pkgs/<name>/default.nix`. Bundle packages are exposed through the same `pkgs'` argument; the bundle name groups files on disk and does not add an attribute namespace.
+Packages that belong together with modules can live in a [bundle](#defining-bundles) instead.
 
 You can specify the dependent package names as the function's arguments, plus:
 
@@ -600,7 +600,7 @@ Custom modules, available to configuration files from the `modules'` argument, a
 
 Custom home manager modules, available to home configuration files (explained later) from the `modules'` argument, are defined in the `modules/home/<name>.nix` or `modules/home/<name>/default.nix` file.
 
-Modules can also be grouped in bundles at `bundles/<bundle>/modules/<type>/<name>.nix` or `bundles/<bundle>/modules/<type>/<name>/default.nix`. Bundle modules are exposed through the same `modules'` argument; the bundle name groups files on disk and does not add an attribute namespace.
+Modules that belong together with packages, or that set up several nodes to work together, can live in a [bundle](#defining-bundles) instead.
 
 ```nix
 # modules/nixos/my-nixvim.nix
@@ -621,23 +621,70 @@ Modules can also be grouped in bundles at `bundles/<bundle>/modules/<type>/<name
 }
 ```
 
+## Defining Bundles
+
+A bundle keeps everything that makes up one thing in one directory, `bundles/<bundle>`: its packages, its modules, and the roles different nodes play in it. Configuration files reach a bundle through the `bundles'` argument, and only through it: what's in a bundle isn't in `pkgs'` or `modules'`, so names only need to be unique within a bundle.
+
+| In `bundles/<bundle>`     | Available as                      |
+| ------------------------- | --------------------------------- |
+| `pkgs/<name>`             | `bundles'.<bundle>.pkgs.<name>`    |
+| `modules/<type>/<name>`   | `bundles'.<bundle>.modules.<name>` |
+| `roles/<role>/<type>`     | `bundles'.<bundle>.roles.<role>`   |
+
+Each is a `.nix` file or a directory with a `default.nix`, and packages and modules work like [custom packages](#defining-custom-packages) and [custom modules](#defining-custom-modules), including what `<type>` can be. A bundle's packages build on the custom packages: they get them as `pkgs'`, and each other as `bundles'`, which only has the bundles' packages in it. Custom packages can't use bundles' packages.
+
+### Roles
+
+A role is a module for one part of what a bundle sets up, meant for the nodes playing that part. For example, a bundle for a service can have a `server` role and a `client` role, defined next to each other and imported by different nodes:
+
+```nix
+# bundles/greet/roles/server/nixos.nix
+{ lib, ... }: {
+  options.services.greet.port = lib.mkOption {
+    type = lib.types.port;
+    default = 8080;
+  };
+  # ...
+}
+```
+
+```nix
+# nodes/server0/configuration.nix
+{ bundles', ... }: {
+  imports = [ bundles'.greet.roles.server ];
+}
+```
+
+```nix
+# nodes/laptop/configuration.nix
+{ bundles', ... }: {
+  imports = [ bundles'.greet.roles.client ];
+}
+```
+
+A role takes its settings from options like any module, and reaches the nodes playing the other roles through the [`nodes` argument](#the-nodes-argument).
+
+`bundles'.<bundle>.roles` only has the roles that exist for the configuration's type: a role only written for NixOS can't be imported by a Darwin node, and a role with a `home` type is for home manager configurations.
+
 ## Defining Tests
 
-Tests live in a `tests` directory next to the package, module or bundle they test, in your flake or its `private` directory:
+Tests live in a `tests` directory next to the package, module, role or bundle they test, in your flake or its `private` directory:
 
-| What's tested | Where its tests go                                  |
-| ------------- | --------------------------------------------------- |
-| a package     | `pkgs/<name>/tests/<test>.nix`                      |
-| a module      | `modules/<type>/<name>/tests/<test>.nix`            |
-| a bundle      | `bundles/<bundle>/tests/<test>.nix`                 |
+| What's tested | Where its tests go                                        |
+| ------------- | --------------------------------------------------------- |
+| a package     | `pkgs/<name>/tests/<test>.nix`                            |
+| a module      | `modules/<type>/<name>/tests/<test>.nix`                  |
+| a role        | `bundles/<bundle>/roles/<role>/<type>/tests/<test>.nix`   |
+| a bundle      | `bundles/<bundle>/tests/<test>.nix`                       |
 
-Packages and modules in bundles keep their tests next to them too, like `bundles/<bundle>/modules/<type>/<name>/tests/<test>.nix`. A test can also be a directory with a `default.nix`, for example to keep fixtures next to it. Packages and modules need the directory form (`<name>/default.nix`) to have tests.
+Packages and modules in bundles keep their tests next to them too, like `bundles/<bundle>/modules/<type>/<name>/tests/<test>.nix`. A test can also be a directory with a `default.nix`, for example to keep fixtures next to it. Packages, modules and roles need the directory form (`<name>/default.nix`, or `<type>/default.nix` for a role) to have tests.
 
 Tests are run per node, with `nixverse node check <name>...`, where `<name>...` can be one or more node or group names. A test runs for a node when the node uses what it tests:
 
 - a module's tests, when the node's configuration imports the module
+- a role's tests, when the node's configuration imports the role
 - a package's tests, when the node's system depends on the package, however it's used
-- a bundle's tests, when the node uses any of the bundle's modules or packages
+- a bundle's tests, when the node uses any of the bundle's modules, roles or packages
 
 Each test is built with the node's nixpkgs, channel and system. Nodes that would run a test identically share one run. Tests don't appear in your flake's outputs, so `nix flake check` only runs the checks you define yourself.
 
@@ -649,9 +696,9 @@ A test is one of two kinds, the same as in nixpkgs:
 Both get these arguments besides nixpkgs' own:
 
 - `node`: the node being checked, including its evaluated `config`, so a test can use the node's real settings
-- `pkgs'`, `lib'`, `inputs'` and `modules'`: as in the node's configuration
+- `pkgs'`, `lib'`, `inputs'`, `modules'` and `bundles'`: as in the node's configuration
 
-The machines of a NixOS VM test get `pkgs'`, `lib'`, `inputs'` and `modules'` too, like a node's configuration. The test framework's own `nodes` argument stays the test's machines.
+The machines of a NixOS VM test get `pkgs'`, `lib'`, `inputs'`, `modules'` and `bundles'` too, like a node's configuration. The test framework's own `nodes` argument stays the test's machines.
 
 A test called like a package also gets:
 
@@ -730,7 +777,7 @@ By default, a profile is applied to the user of the same name. To share a profil
 
 `nodes/pcs/common/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `nodes.current.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${nodes.current.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
 
-The arguments `nodes`, `inputs` and `pkgs'` are available to the home manager configuration too. And the `modules'` argument contains the modules defined in `modules/home` (see above).
+The arguments `nodes`, `inputs` and `pkgs'` are available to the home manager configuration too. And the `modules'` argument contains the modules defined in `modules/home` (see above), like `bundles'` contains the bundles' `home` modules and roles.
 
 ## Secrets Management
 

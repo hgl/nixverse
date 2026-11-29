@@ -45,18 +45,23 @@ let
       userFlakePath
       ;
   };
-  userBundleNames = import ./userBundleNames.nix {
-    inherit
-      lib
-      userFlakePath
-      ;
-  };
   getUserInputs = import ./getUserInputs.nix {
     inherit
       lib
       inputs
       ;
   };
+  userBundleNames =
+    let
+      getBundleNames =
+        dir:
+        lib.optionals (lib.pathExists dir) (
+          lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir))
+        );
+    in
+    lib.unique (
+      getBundleNames "${userFlakePath}/private/bundles" ++ getBundleNames "${userFlakePath}/bundles"
+    );
   getUserPkgs = import ./getUserPkgs.nix {
     inherit
       lib
@@ -64,15 +69,36 @@ let
       self
       getUserInputs
       userFlakePath
+      ;
+  };
+  getModules = import ./getModules.nix {
+    inherit
+      lib
+      lib'
+      userFlakePath
+      ;
+  };
+  # The custom modules of a type (`nixos`, `darwin` or `home`) in `modules`.
+  getUserModules = getModules [
+    "${userFlakePath}/modules"
+    "${userFlakePath}/private/modules"
+  ];
+  getUserBundlePkgs = import ./getUserBundlePkgs.nix {
+    inherit
+      lib
+      lib'
+      self
+      userFlakePath
       userBundleNames
       ;
   };
-  getUserModules = import ./getUserModules.nix {
+  getUserBundles = import ./getUserBundles.nix {
     inherit
       lib
       lib'
       userFlakePath
       userBundleNames
+      getModules
       ;
   };
   userTests = import ./getUserTests.nix {
@@ -120,12 +146,14 @@ let
         "lib'"
         "pkgs"
         "pkgs'"
+        "bundles'"
       ];
       group = lib.removeAttrs node [
         "lib"
         "lib'"
         "pkgs"
         "pkgs'"
+        "bundles'"
       ];
     }
     .${node.type}
@@ -140,6 +168,8 @@ let
           userFlakePath
           userLib
           getUserModules
+          getUserBundles
+          getUserBundlePkgs
           rawNode
           getUserPkgs
           getUserInputs
@@ -181,7 +211,9 @@ let
       userFlake
       userFlakePath
       userLib
+      getUserInputs
       getUserPkgs
+      getUserBundlePkgs
       getNodeTests
       systems
       nodes

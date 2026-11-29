@@ -6,6 +6,8 @@
   getUserPkgs,
   getUserInputs,
   getUserModules,
+  getUserBundles,
+  getUserBundlePkgs,
   userNodes,
   rawNode,
 }:
@@ -79,7 +81,7 @@ let
     }:
     {
       _module.args = {
-        pkgs' = getUserPkgs channel pkgs;
+        inherit pkgs';
       };
       # Not using lib.mkDefault because
       # 1. it's explicitly set by user
@@ -94,6 +96,7 @@ let
       lib' = userLib;
       inherit inputs';
       modules' = getUserModules os;
+      inherit bundles';
       nodes = userNodes;
     }
     // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
@@ -147,6 +150,7 @@ let
                 moduleType = "home";
               };
               modules' = getUserModules "home";
+              bundles' = getBundles "home";
               nodes = userNodes;
             };
             users = lib.mapAttrs' (
@@ -163,6 +167,20 @@ let
       )
     );
   };
+  # The packages are built with the configuration's nixpkgs, which only the
+  # configuration itself knows. Importing a module or a role doesn't need them,
+  # so they can still come with the arguments imports are resolved with.
+  pkgs' = getUserPkgs channel configuration.pkgs;
+  bundlePkgs = getUserBundlePkgs {
+    inherit inputs' pkgs';
+    inherit (configuration) pkgs;
+  };
+  # What configurations of a type get as `bundles'`: each bundle's packages,
+  # modules and roles.
+  getBundles =
+    moduleType:
+    lib.mapAttrs (bundleName: bundle: bundle // bundlePkgs.${bundleName}) (getUserBundles moduleType);
+  bundles' = getBundles os;
   configurationPaths =
     let
       paths = recursiveFindFiles "configuration.nix";
@@ -249,9 +267,14 @@ lib.removeAttrs rawNode [
 // {
   parents = lib.genAttrs rawNode.parentNames (name: userNodes.${name});
   groups = lib.genAttrs rawNode.groupNames (name: userNodes.${name});
-  inherit configuration diskConfigPaths sshHostKeyPath;
+  inherit
+    configuration
+    diskConfigPaths
+    sshHostKeyPath
+    pkgs'
+    bundles'
+    ;
   inherit (configuration) config pkgs;
-  pkgs' = getUserPkgs channel configuration.pkgs;
   lib = configuration.pkgs.lib;
   lib' = userLib;
   dir = lib.removePrefix "${userFlakePath}/" rawNode.path;

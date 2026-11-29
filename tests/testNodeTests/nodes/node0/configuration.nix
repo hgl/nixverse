@@ -1,4 +1,7 @@
-{ modules', ... }:
+{ modules', bundles', ... }:
 {
-  imports = [ modules'.used ];
+  imports = [
+    modules'.used
+    bundles'.sample.modules.bundleModule
+  ];
 }

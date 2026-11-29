@@ -1,9 +1,9 @@
 # The tests that apply to each node, built with the node's own nixpkgs, channel
 # and system, for `nixverse node check`.
 #
-# A test applies to a node when the node imports one of its modules, which the
-# module system's import graph tells, or when the node's system depends on one
-# of its packages, which only the derivation graph can tell. For the latter, this returns the
+# A test applies to a node when the node imports one of its modules or roles,
+# which the module system's import graph tells, or when the node's system
+# depends on one of its packages, which only the derivation graph can tell. For the latter, this returns the
 # packages' derivations and the node's system derivation for the command to
 # compare.
 {
@@ -28,7 +28,7 @@ map (
       system
       pkgs
       ;
-    pkgs' = node.pkgs';
+    inherit (node) pkgs' bundles';
     inputs' = getUserInputs {
       inherit system channel os;
       moduleType = os;
@@ -41,7 +41,7 @@ map (
     # NixOS tests use for their own machines.
     specialArgs = {
       lib' = userLib;
-      inherit inputs' modules';
+      inherit inputs' modules' bundles';
     }
     // privateArgs;
     baseModule =
@@ -109,7 +109,12 @@ map (
 
     # What tests get besides nixpkgs' own arguments.
     testArgs = {
-      inherit pkgs' inputs' modules';
+      inherit
+        pkgs'
+        inputs'
+        modules'
+        bundles'
+        ;
       lib' = userLib;
       # The whole node, including its evaluated `config`, so tests can use the
       # node's real settings.
@@ -156,11 +161,15 @@ map (
       # Only compared as paths, and attribute names can't refer to the store.
       lib.genAttrs (map builtins.unsafeDiscardStringContext (collect node.configuration.graph)) (_: true);
     isUsed = path: importedFiles ? ${builtins.unsafeDiscardStringContext path};
+    # Where a test's package lives: a bundle, or the packages outside of them.
+    packagesOf = package: if package.bundle == null then pkgs' else bundles'.${package.bundle}.pkgs;
     candidates = lib.concatMap (
       test:
       let
         moduleUsed = lib.any isUsed test.modules;
-        packages = map (name: pkgs'.${name}.drvPath) (lib.filter (name: pkgs' ? ${name}) test.packages);
+        packages = map (package: (packagesOf package).${package.name}.drvPath) (
+          lib.filter (package: packagesOf package ? ${package.name}) test.packages
+        );
         drv = callTest test.path;
       in
       lib.optional ((moduleUsed || packages != [ ]) && drv != null) {

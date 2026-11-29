@@ -1,0 +1,3 @@
+{
+  rootModuleValue = "root-module";
+}

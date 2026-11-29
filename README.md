@@ -555,7 +555,8 @@ your-flake/
 ├─ bundles/
 │  └─ your-bundle-name/
 │     ├─ pkgs/
-│     └─ modules/
+│     ├─ modules/
+│     └─ roles/
 ├─ private/ (replicates the structure of your-flake/)
 │  ├─ secrets.yaml
 │  ├─ nodes/
@@ -580,7 +581,7 @@ your-flake/
 - **outputs**: custom flake outputs; files under `flake/` define top-level outputs, and files under `perSystem/` define system-indexed outputs for the systems passed to `nixverse.lib.load`
 - **pkgs**: custom packages
 - **modules**: custom modules, with `os` shared by NixOS and Darwin and other sub-directories corresponding to specific module types
-- **bundles**: optional grouped custom packages and modules; each bundle can contain **pkgs** and/or **modules**, exposed through `pkgs'` and `modules'`
+- **bundles**: things made of packages and modules that belong together; each bundle can contain **pkgs**, **modules** and **roles**, the modules for the different parts nodes play in it, all reached through the `bundles'` argument
 - **private**: git submodule for a private repo, for previously mentioned things you want to keep private
   - **secrets.yaml**: [sops](https://github.com/getsops/sops) secrets (using [sops-nix](https://github.com/Mic92/sops-nix))
 

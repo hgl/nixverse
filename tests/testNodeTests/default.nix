@@ -48,6 +48,17 @@ in
             moduleUsed = true;
             vmTest = true;
           }
+          {
+            id = "bundles/sample/pkgs/bundleTool/basic";
+            moduleUsed = false;
+            vmTest = false;
+          }
+          # The node imports one of the bundle's modules.
+          {
+            id = "bundles/sample/basic";
+            moduleUsed = true;
+            vmTest = false;
+          }
         ];
       }
       {
@@ -56,6 +67,17 @@ in
           {
             id = "pkgs/tool/basic";
             moduleUsed = false;
+            vmTest = false;
+          }
+          {
+            id = "bundles/sample/pkgs/bundleTool/basic";
+            moduleUsed = false;
+            vmTest = false;
+          }
+          # The node holds this role, and not the bundle's other one.
+          {
+            id = "bundles/sample/roles/held/nixos/basic";
+            moduleUsed = true;
             vmTest = false;
           }
           {

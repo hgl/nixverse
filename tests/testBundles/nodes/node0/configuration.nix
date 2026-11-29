@@ -3,55 +3,62 @@
   inputs',
   modules',
   pkgs',
+  bundles',
   ...
 }:
+let
+  str = lib.mkOption {
+    type = lib.types.str;
+  };
+in
 {
   imports = [
     modules'.bundleModule
-    modules'.publicOnlyModule
-    modules'.privateModule
-    modules'.folderOnlyModule
-    modules'.folderOsModule
-    modules'.folderOverrideModule
+    bundles'.sample.modules.bundleModule
+    bundles'.sample.modules.publicOnlyModule
+    bundles'.sample.modules.privateModule
+    bundles'.folderOnly.modules.folderOnlyModule
+    bundles'.folderOnly.modules.folderOsModule
+    bundles'.folderOnly.modules.folderOverrideModule
+    bundles'.sample.roles.server
   ];
 
-  options.bundlePkgInPkgs = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.publicOnlyPkgInPkgs = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.extraPkgInPkgs = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.bundleModuleValue = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.publicOnlyModuleValue = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.privateModuleValue = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.hasBundleInput = lib.mkOption {
-    type = lib.types.bool;
-  };
-  options.folderOnlyPkgInPkgs = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.folderOnlyModuleValue = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.folderOsModuleValue = lib.mkOption {
-    type = lib.types.str;
-  };
-  options.folderOverrideModuleValue = lib.mkOption {
-    type = lib.types.str;
+  options = {
+    rootPkg = str;
+    bundlePkg = str;
+    publicOnlyPkg = str;
+    extraPkg = str;
+    folderOnlyPkg = str;
+    usesOthersPkg = str;
+    rootModuleValue = str;
+    bundleModuleValue = str;
+    publicOnlyModuleValue = str;
+    privateModuleValue = str;
+    folderOnlyModuleValue = str;
+    folderOsModuleValue = str;
+    folderOverrideModuleValue = str;
+    serverRoleValue = str;
+    hasBundleInput = lib.mkOption {
+      type = lib.types.bool;
+    };
+    bundlesInRootArgs = lib.mkOption {
+      type = lib.types.bool;
+    };
+    roleNames = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+    };
   };
 
-  config.bundlePkgInPkgs = pkgs'.pkg;
-  config.publicOnlyPkgInPkgs = pkgs'.publicOnlyPkg;
-  config.extraPkgInPkgs = pkgs'.extra;
-  config.hasBundleInput = inputs' ? sample || inputs' ? folderOnly;
-  config.folderOnlyPkgInPkgs = pkgs'.folderOnlyPkg;
+  config = {
+    rootPkg = pkgs'.pkg;
+    bundlePkg = bundles'.sample.pkgs.pkg;
+    publicOnlyPkg = bundles'.sample.pkgs.publicOnlyPkg;
+    extraPkg = bundles'.sample.pkgs.extra;
+    folderOnlyPkg = bundles'.folderOnly.pkgs.folderOnlyPkg;
+    usesOthersPkg = bundles'.sample.pkgs.usesOthers;
+    hasBundleInput = inputs' ? sample || inputs' ? folderOnly;
+    # A bundle's packages and modules are only reachable through the bundle.
+    bundlesInRootArgs = pkgs' ? extra || modules' ? publicOnlyModule;
+    roleNames = lib.attrNames bundles'.sample.roles;
+  };
 }

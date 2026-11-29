@@ -6,7 +6,9 @@
   userFlake,
   userFlakePath,
   userLib,
+  getUserInputs,
   getUserPkgs,
+  getUserBundlePkgs,
   getNodeTests,
   systems,
   userNodes,
@@ -119,7 +121,18 @@ let
       system:
       let
         pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
+        os = if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "nixos";
         pkgs' = getUserPkgs "unstable" pkgs;
+        # Only the packages, which are all that's the same on every node and
+        # for every module type.
+        bundles' = getUserBundlePkgs {
+          inputs' = getUserInputs {
+            inherit system os;
+            channel = "unstable";
+            moduleType = os;
+          };
+          inherit pkgs pkgs';
+        };
       in
       lib.mapAttrs (outputName: paths: {
         ${system} = mergeOutputPathValues {
@@ -133,6 +146,7 @@ let
                 system
                 pkgs
                 pkgs'
+                bundles'
                 ;
               inputs' = getInputs' system;
               outputs' = getOutputs' system;

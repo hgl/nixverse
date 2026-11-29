@@ -1,4 +1,4 @@
-{ modules', ... }:
+{ bundles', ... }:
 {
-  imports = [ modules'.bundleModule ];
+  imports = [ bundles'.sample.roles.held ];
 }
