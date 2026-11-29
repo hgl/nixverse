@@ -26,7 +26,7 @@ let
   bundlePackagePaths =
     (map (bundleName: "${userFlakePath}/private/bundles/${bundleName}/pkgs") userBundleNames)
     ++ (map (bundleName: "${userFlakePath}/bundles/${bundleName}/pkgs") userBundleNames);
-  getPackagePaths = paths: lib'.allImportPathsInDirs paths;
+  getPackagePaths = paths: lib'.genImportPathAttrs paths;
   getPackageDir =
     packagePath:
     let

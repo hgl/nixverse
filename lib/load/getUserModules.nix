@@ -27,11 +27,11 @@ let
   getModulePaths =
     paths: type:
     let
-      typePaths = lib'.allImportPathsInDirs (map (path: "${path}/${type}") paths);
+      typePaths = lib'.genImportPathAttrs (map (path: "${path}/${type}") paths);
       osPaths = lib.optionalAttrs (lib.elem type [
         "nixos"
         "darwin"
-      ]) (lib'.allImportPathsInDirs (map (path: "${path}/os") paths));
+      ]) (lib'.genImportPathAttrs (map (path: "${path}/os") paths));
       moduleNameCollisions = lib.intersectAttrs osPaths typePaths;
       moduleNameCollision = lib.head (lib.attrNames moduleNameCollisions);
       osModuleDir = getModuleDir (lib.head osPaths.${moduleNameCollision});

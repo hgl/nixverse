@@ -13,8 +13,8 @@
     in
     assert lib.assertMsg (n <= 1) "Both ${path} and ${lib.elemAt paths 1} exist, only one is allowed";
     lib.optional (n != 0) path;
-  importPathsInDirs =
-    dirs: names:
+  genImportPathAttrsByNames =
+    names: dirs:
     lib.zipAttrsWith (name: paths: lib.concatLists paths) (
       lib.concatMap (
         dir:
@@ -23,8 +23,8 @@
         }) names
       ) dirs
     );
-  importPathsInSubdirs =
-    dirs: names:
+  genSubdirImportPathAttrsByNames =
+    names: dirs:
     lib.zipAttrs (
       lib.concatMap (
         dir:
@@ -44,7 +44,7 @@
         )
       ) dirs
     );
-  allImportPathsInDirs =
+  genImportPathAttrs =
     dirs:
     lib.zipAttrs (
       lib.concatMap (

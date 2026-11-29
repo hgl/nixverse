@@ -12,12 +12,12 @@ let
   };
   userLib =
     builtins.foldl' (acc: path: lib.recursiveUpdate acc (lib.toFunction (import path) userLibArgs)) { }
-      (lib'.importPathsInDirs
+      (lib'.genImportPathAttrsByNames
+        [ "lib" ]
         [
           userFlakePath
           "${userFlakePath}/private"
         ]
-        [ "lib" ]
       ).lib;
 in
 userLib

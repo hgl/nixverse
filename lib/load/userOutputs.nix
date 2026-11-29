@@ -16,7 +16,7 @@
 let
   getOutputPaths =
     type:
-    lib'.allImportPathsInDirs [
+    lib'.genImportPathAttrs [
       "${userFlakePath}/private/outputs/${type}"
       "${userFlakePath}/outputs/${type}"
     ];

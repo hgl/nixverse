@@ -7,14 +7,14 @@ let
   privateDir = toString ./dirAttrs/private;
 in
 {
-  importPathsInDirs = {
+  genImportPathAttrsByNames = {
     expr =
-      lib'.importPathsInDirs
+      lib'.genImportPathAttrsByNames
+        [ "a" "b" "public" ]
         [
           publicDir
           privateDir
-        ]
-        [ "a" "b" "public" ];
+        ];
     expected = {
       a = [
         "${publicDir}/a.nix"
@@ -29,25 +29,25 @@ in
       ];
     };
   };
-  importPathsInDirsEmpty = {
+  genImportPathAttrsByNamesEmpty = {
     expr =
-      lib'.importPathsInDirs
+      lib'.genImportPathAttrsByNames
+        [ "non-exist" ]
         [
           publicDir
-        ]
-        [ "non-exist" ];
+        ];
     expected = {
       non-exist = [ ];
     };
   };
-  importPathsInSubdirs = {
+  genSubdirImportPathAttrsByNames = {
     expr =
-      lib'.importPathsInSubdirs
+      lib'.genSubdirImportPathAttrsByNames
+        [ "home" ]
         [
           publicDir
           privateDir
-        ]
-        [ "home" ];
+        ];
     expected = {
       subdir = [
         "${publicDir}/subdir/home/default.nix"
@@ -55,8 +55,8 @@ in
       ];
     };
   };
-  allImportPathsInDirs = {
-    expr = lib'.allImportPathsInDirs [
+  genImportPathAttrs = {
+    expr = lib'.genImportPathAttrs [
       publicDir
       privateDir
     ];
@@ -77,12 +77,12 @@ in
       ];
     };
   };
-  allImportPathsInDirsDup =
+  genImportPathAttrsDup =
     let
       dir = toString ./dupDirAttrs;
     in
     {
-      expr = lib'.allImportPathsInDirs [
+      expr = lib'.genImportPathAttrs [
         dir
       ];
       expectedError = {

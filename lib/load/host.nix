@@ -216,7 +216,7 @@ let
     ) rawNode.groupNames
     ++ lib'.optionalPath "${rawNode.path}/${fileName}"
     ++ lib'.optionalPath "${rawNode.privatePath}/${fileName}";
-  homeFiles = lib'.importPathsInSubdirs (
+  homeFiles = lib'.genSubdirImportPathAttrsByNames [ "home" ] (
     lib.concatMap (parentName: [
       "${userFlakePath}/nodes/${parentName}/common/users"
       "${userFlakePath}/private/nodes/${parentName}/common/users"
@@ -225,7 +225,7 @@ let
       "${rawNode.path}/users"
       "${rawNode.privatePath}/users"
     ]
-  ) [ "home" ];
+  );
   enabledHomeFiles =
     let
       enabled = lib.filterAttrs (key: paths: metaConfig.users.${key}.enable) homeFiles;

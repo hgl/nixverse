@@ -28,8 +28,7 @@ let
   # Every place packages and modules can live: the roots and each bundle.
   sources = roots ++ lib.concatMap bundleDirs userBundleNames;
 
-  testsIn =
-    dir: lib.mapAttrs (_: paths: lib.head paths) (lib'.allImportPathsInDirs [ "${dir}/tests" ]);
+  testsIn = dir: lib.mapAttrs (_: paths: lib.head paths) (lib'.genImportPathAttrs [ "${dir}/tests" ]);
 
   mkTests =
     {
@@ -80,7 +79,7 @@ let
     bundleName:
     let
       dirs = bundleDirs bundleName;
-      pathsIn = subdir: lib'.allImportPathsInDirs (map (dir: "${dir}/${subdir}") dirs);
+      pathsIn = subdir: lib'.genImportPathAttrs (map (dir: "${dir}/${subdir}") dirs);
     in
     lib.concatMap (
       dir:
