@@ -21,7 +21,7 @@
             nixpkgs-unstable = inputs.nixpkgs;
           }
           // lib.optionalAttrs (lib.pathExists ./${suiteName}/inputs.nix) (
-            lib'.internal.call (import ./${suiteName}/inputs.nix) {
+            lib.toFunction (import ./${suiteName}/inputs.nix) {
               inherit lib lib' inputs;
             }
           );

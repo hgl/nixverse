@@ -106,7 +106,7 @@ let
       mergeSystemAttrs = true;
       call =
         path:
-        lib'.call (import path) {
+        lib.toFunction (import path) {
           inherit inputs lib;
           outputs = finalOutputs;
           nodes = userOutputsNodes;
@@ -127,7 +127,7 @@ let
           inherit paths;
           call =
             path:
-            lib'.call (import path) {
+            lib.toFunction (import path) {
               inherit
                 lib
                 system

@@ -8,7 +8,7 @@
 }:
 raw:
 let
-  secretsAttrs = lib'.call raw {
+  secretsAttrs = lib.toFunction raw {
     lib = inputs.nixpkgs-unstable.lib;
     lib' = userLib;
     inherit inputs;

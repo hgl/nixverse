@@ -37,7 +37,7 @@ let
                   lib.optionalString (lib.length def.loc != 0) "#${lib.concatStringsSep "." def.loc}"
                 }";
               }
-              // lib'.call def.value {
+              // lib.toFunction def.value {
                 inherit (args)
                   lib
                   lib'

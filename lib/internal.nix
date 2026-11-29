@@ -3,7 +3,6 @@
   lib',
 }:
 {
-  call = f: args: if lib.isFunction f then f args else f;
   optionalPath = path: lib.optional (lib.pathExists path) path;
   optionalImportPath =
     dir: name:
