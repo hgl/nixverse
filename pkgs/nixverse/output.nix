@@ -286,6 +286,17 @@
           ]
           ++ sshOpts
         );
+        # Once the new system is active, give the copied files the owners and
+        # modes its tmpfiles rules declare. A reboot applies them by itself.
+        applyTmpfiles =
+          node.os == "nixos"
+          && lib.elem rebuildAction [
+            "switch"
+            "test"
+          ];
+        tmpfiles = "tmpfiles_fs ${
+          lib.escapeShellArg (if node.deploy.targetHost != null then node.deploy.targetHost else "")
+        } ${lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs"}";
         rebootCommand =
           if node.deploy.targetHost != null then
             "ssh ${lib.concatStringsSep " " sshOpts} ${lib.escapeShellArg node.deploy.targetHost} ${lib.optionalString node.deploy.useRemoteSudo "sudo "}reboot"
@@ -317,10 +328,11 @@
                 "status=0"
                 "${rebuild} || status=$?"
                 "confirm_deploy ${confirmArgs}"
-                "exit \"$status\""
               ]
+              ++ lib.optional applyTmpfiles "${tmpfiles} || status=$?"
+              ++ [ "exit \"$status\"" ]
             else
-              [ rebuild ]
+              [ rebuild ] ++ lib.optional applyTmpfiles tmpfiles
           )
           ++ lib.optional reboot rebootCommand
         );
@@ -376,10 +388,15 @@
       in
       lib.optional (node.deploy.targetHost != null) {
         name = nodeName;
-        command = lib.concatLines [
-          ". ${nixversePath}/share/nixverse/utils.sh"
-          "rsync_fs '${node.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
-        ];
+        command = lib.concatLines (
+          [
+            ". ${nixversePath}/share/nixverse/utils.sh"
+            "rsync_fs '${node.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
+          ]
+          ++ lib.optional (
+            node.os == "nixos"
+          ) "tmpfiles_fs '${node.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
+        );
       }
     ) nodeNames;
 }

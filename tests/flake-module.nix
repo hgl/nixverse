@@ -57,6 +57,7 @@
       # NixOS VM tests, which only run on Linux.
       checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         deploy-confirm = pkgs.testers.runNixOSTest ./vm/deploy-confirm.nix;
+        deploy-tmpfiles = pkgs.testers.runNixOSTest ./vm/deploy-tmpfiles.nix;
       };
     };
 }

@@ -157,6 +157,71 @@ rsync_fs() {
 		"$dir/" "${addr:+$addr:}/"
 }
 
+# tmpfiles_fs ADDR DIR applies, on ADDR or on this machine if ADDR is empty,
+# the tmpfiles rules that cover the paths rsync_fs copied from DIR, so they get
+# the owners and modes the configuration declares rather than rsync's. Run it
+# after activating, when the rules and the users they name are those of the
+# new system.
+#
+# A rule covers a copied path if it's for that path, or if it's recursive (Z
+# or A) and for one of its parent directories.
+tmpfiles_fs() {
+	local addr=$1
+	local dir=$2
+
+	if [[ ! -d $dir ]]; then
+		return
+	fi
+
+	# "copied PATH" for each copied path, "parent PATH" for each of their
+	# parent directories.
+	local paths
+	paths=$(
+		find "$dir" -mindepth 1 -printf '/%P\n' |
+			while IFS= read -r path; do
+				printf 'copied %s\n' "$path"
+				path=$(dirname "$path")
+				while [[ $path != / ]]; do
+					printf 'parent %s\n' "$path"
+					path=$(dirname "$path")
+				done
+			done |
+			sort -u
+	)
+	if [[ -z $paths ]]; then
+		return
+	fi
+
+	# The rules come from the node. Only the covering rules are passed to
+	# systemd-tmpfiles, since --prefix would also select every rule under a
+	# parent directory.
+	local script
+	script=$(
+		cat <<'EOF'
+set -eu
+paths=$(mktemp)
+rules=$(mktemp)
+trap 'rm -f "$paths" "$rules"' EXIT
+cat >"$paths" <<'PATHS'
+EOF
+		printf '%s\nPATHS\n' "$paths"
+		cat <<'EOF'
+systemd-tmpfiles --cat-config | awk '
+	NR == FNR { kinds[$2] = kinds[$2] " " $1; next }
+	$1 !~ /^#/ && ($2 in kinds) && (kinds[$2] ~ / copied/ || $1 ~ /^[ZA]/)
+' "$paths" - >"$rules"
+if [ -s "$rules" ]; then
+	systemd-tmpfiles --create - <"$rules"
+fi
+EOF
+	)
+	if [[ -n $addr ]]; then
+		ssh "$addr" sh -s <<<"$script"
+	else
+		sh -s <<<"$script"
+	fi
+}
+
 # arm_revert ADDR SUDO TIMEOUT [SSH_ARG...] starts a unit on ADDR that, once the
 # active system changes, waits TIMEOUT seconds and switches back to the system
 # active now, unless confirm_deploy reaches ADDR first. SUDO is "sudo" or empty.
