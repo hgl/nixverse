@@ -168,7 +168,7 @@ Read Only:
 - `config`
   - The node's resolved NixOS or nix-darwin configuration value.
   - **Type**: attribute set
-- `parentGroups`
+- `parents`
   - The node's parent groups.
   - **Type**: attribute set of groups
 - `groups`
@@ -475,13 +475,13 @@ Read Only:
 - `children`
   - The group's child node or groups.
   - **Type**: attribute set of nodes or groups
-- `childNodes`
-  - The group's child nodes.
+- `descendants`
+  - The group's descendant nodes and groups.
+  - **Type**: attribute set of nodes or groups
+- `hosts`
+  - The group's descendant nodes, without groups.
   - **Type**: attribute set of nodes
-- `nodes`
-  - The group's descendant nodes.
-  - **Type**: attribute set of nodes
-- `parentGroups`
+- `parents`
   - The group's parent groups.
   - **Type**: attribute set of groups
 - `groups`
