@@ -7,15 +7,16 @@
 # roles.<role>, ready to be imported, its `options`, and `extendModules`,
 # which evaluates it again with more modules, such as a test's settings.
 #
-# A service is a module of its own kind, with its name as the `name` argument.
-# It declares its settings as options, sets them, and lists its roles in
-# `roles`, each a module (usually a file) for the nodes playing that part. It
-# can import other services to build on them, and defining a role they have
-# adds to it.
+# A service is a module of its own kind. Like a submodule in attrsOf, it gets
+# its name, the key it has in `services'`, as the `name` argument, and has a
+# `name` option, which defaults to it, for naming what it creates. It declares
+# its settings as options, sets them, and lists its roles in `roles`, each a
+# module (usually a file) for the nodes playing that part. It can import
+# other services to build on them, and defining a role they have adds to it.
 #
 # A role is imported with the service as the `service` argument:
 #
-#   service.name     the service's name
+#   service.name     the service's key in `services'`
 #   service.config   its configuration, as above, from the evaluation the
 #                    role comes from, extended or not
 #
@@ -58,6 +59,15 @@ let
       rolesModule =
         { config, ... }:
         {
+          options.name = lib.mkOption {
+            type = lib.types.nonEmptyStr;
+            default = name;
+            defaultText = lib.literalExpression "name";
+            description = ''
+              The name of the service, for naming what it creates. Its key in
+              `services'` by default.
+            '';
+          };
           options.roles = lib.mkOption {
             type = lib.types.attrsOf (roleType {
               inherit name;
@@ -97,9 +107,10 @@ let
     lib.evalModules {
       class = "nixverse-service";
       specialArgs = {
-        inherit lib' inputs name;
+        inherit lib' inputs;
       };
       modules = [
+        { _module.args.name = name; }
         rolesModule
         path
       ];

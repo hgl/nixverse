@@ -658,18 +658,18 @@ A service is something that runs on one or more nodes, each playing one of its r
 
 Only the nodes' imports say what runs where. Moving the database to another node means moving its import there.
 
-A service is a module of its own kind, evaluated once per service, with its name as the `name` argument. It declares its settings as options, sets them, and lists its roles in `roles`:
+A service is a module of its own kind, evaluated once per service. It declares its settings as options, sets them, and lists its roles in `roles`:
 
 ```nix
 # services/wordpress/default.nix
-{ lib, name, ... }: {
+{ config, lib, ... }: {
   options = {
     domains = lib.mkOption {
       type = lib.types.nonEmptyListOf lib.types.str;
     };
     user = lib.mkOption {
       type = lib.types.str;
-      default = "wordpress-${name}";
+      default = "wordpress-${config.name}";
     };
   };
   config.roles = {
@@ -691,7 +691,18 @@ A service can import other services to build on them. Defining a role they have 
 
 A service is only evaluated when a node imports one of its roles, so a service that leaves a setting without a default, like `wordpress` above, can be built on but not used directly: importing its roles fails with the module system's error for the missing setting.
 
-The options of a service are its own and don't exist in NixOS. Besides its settings, a service only has `roles.<role>`: a module for the nodes playing that role, usually a file.
+The options of a service are its own and don't exist in NixOS. Besides its settings, a service only has `roles.<role>`, a module for the nodes playing that role, usually a file, and `name`.
+
+Like a submodule in `attrsOf`, such as `users.users.<name>`, a service gets its key in `services'`, its file's name, as the `name` argument, and its `name` option defaults to it. The key is the service's identity: it's how nodes import it and how `nodes.services` refers to it. The option is for naming what the service creates, and a service can set it, for example to keep the names of what already exists:
+
+```nix
+# services/wordpress-blog/default.nix
+{
+  imports = [ ../wordpress ];
+  name = "blog";
+  domains = [ "blog.example.com" ];
+}
+```
 
 Like a NixOS system from `nixosSystem`, `services'.<name>` is the service's evaluation: its configuration in `config`, its `options`, and `extendModules`, which evaluates it again with more modules and gives a new evaluation, leaving the original as it is. Its roles get the settings of the evaluation they come from:
 
@@ -707,7 +718,7 @@ A role is a module for a node, with the service as the `service` argument:
 
 | Attribute                | Description                                                       |
 | ------------------------ | ----------------------------------------------------------------- |
-| `service.name`           | The name of the service.                                          |
+| `service.name`           | The service's key in `services'`, as in `nodes.services.<name>`.  |
 | `service.config`         | Its configuration: its settings, such as `service.config.domains`, and its roles' modules in `roles`. It's also what nodes get as `services'.<name>.config`. |
 
 The nodes playing each role are in `nodes.services.<name>.roles.<role>.hosts`, like every node's (see [The `nodes` Argument](#the-nodes-argument)):
@@ -719,12 +730,12 @@ let
   dbIsLocal = nodes.services.${service.name}.roles.db.hosts ? ${nodes.current.name};
 in
 {
-  services.phpfpm.pools."wordpress-${service.name}".user = service.config.user;
+  services.phpfpm.pools."wordpress-${service.config.name}".user = service.config.user;
   # ...
 }
 ```
 
-Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `service.name` so that they don't collide.
+Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `service.config.name` so that they don't collide.
 
 Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `nodes.services` finds the nodes playing it, so a role's `imports` must not depend on `nodes.services`. Only the role file itself gets the `service` argument, not the files it imports.
 

@@ -1,4 +1,7 @@
 { services', ... }:
 {
-  imports = [ services'.lonely.config.roles.server ];
+  imports = [
+    services'.lonely.config.roles.server
+    services'.named.config.roles.only
+  ];
 }

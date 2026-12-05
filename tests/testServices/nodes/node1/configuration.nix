@@ -29,6 +29,7 @@ in
   environment.etc.hello-label.text = hello.config.label;
   environment.etc.hello-extended.text = builtins.toJSON {
     label = extended.config.label;
+    name = hello.config.name;
     server = serverText extended;
     original = serverText hello;
   };

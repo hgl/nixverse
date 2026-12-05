@@ -27,6 +27,7 @@ let
           "lonely-server"
           "plain"
           "hello-label"
+          "named"
         ]
       ) nodes.${node}.config.environment.etc
     );
@@ -38,6 +39,8 @@ in
     expr = builtins.fromJSON nodes.node1.config.environment.etc.hello-extended.text;
     expected = {
       label = "extended";
+      # A service's name, by default.
+      name = "hello";
       server = "hello from probe as extended, clients: node1";
       original = "hello from probe as web-hello, clients: node1";
     };
@@ -62,6 +65,7 @@ in
       };
       node2 = {
         lonely-server = "hey from node2 as web-lonely, clients: ";
+        named = "named, named as renamed";
       };
     };
   };
