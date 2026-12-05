@@ -211,44 +211,46 @@ let
       systemChecks // tests
     );
 
-  apps = lib'.concatMapListToAttrs (
-    system:
-    let
-      pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
-      nixverse = {
-        type = "app";
-        program = lib.getExe self.packages.${system}.nixverse;
-      };
-      makefileInputsOutput = finalOutputs.makefileInputs or { };
-      makefileInputs =
-        if lib.isAttrs makefileInputsOutput && builtins.hasAttr system makefileInputsOutput then
-          makefileInputsOutput.${system}
-        else
-          [ ];
-      make = pkgs.callPackage (import ./packages/make.nix { inherit makefileInputs; }) { };
-      nixverseApps = {
-        inherit nixverse;
-        default = nixverse;
-        make = {
+  apps = lib.mergeAttrsList (
+    map (
+      system:
+      let
+        pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
+        nixverse = {
           type = "app";
-          program = lib.getExe make;
+          program = lib.getExe self.packages.${system}.nixverse;
         };
-      };
-      userApps = userOutputs.apps.${system} or { };
-      appNameCollisions = lib.intersectAttrs nixverseApps userApps;
-      appNameCollision = lib.head (lib.attrNames appNameCollisions);
-      appOutputPath =
-        if builtins.hasAttr appNameCollision (perSystemOutputs.apps.${system} or { }) then
-          getOutputPath perSystemOutputPaths "apps"
-        else
-          getOutputPath flakeOutputPaths "apps";
-    in
-    assert lib.assertMsg (appNameCollisions == { })
-      "App `${system}.${appNameCollision}` is defined by nixverse and `${appOutputPath}`";
-    {
-      ${system} = nixverseApps // userApps;
-    }
-  ) systems;
+        makefileInputsOutput = finalOutputs.makefileInputs or { };
+        makefileInputs =
+          if lib.isAttrs makefileInputsOutput && builtins.hasAttr system makefileInputsOutput then
+            makefileInputsOutput.${system}
+          else
+            [ ];
+        make = pkgs.callPackage (import ./packages/make.nix { inherit makefileInputs; }) { };
+        nixverseApps = {
+          inherit nixverse;
+          default = nixverse;
+          make = {
+            type = "app";
+            program = lib.getExe make;
+          };
+        };
+        userApps = userOutputs.apps.${system} or { };
+        appNameCollisions = lib.intersectAttrs nixverseApps userApps;
+        appNameCollision = lib.head (lib.attrNames appNameCollisions);
+        appOutputPath =
+          if builtins.hasAttr appNameCollision (perSystemOutputs.apps.${system} or { }) then
+            getOutputPath perSystemOutputPaths "apps"
+          else
+            getOutputPath flakeOutputPaths "apps";
+      in
+      assert lib.assertMsg (appNameCollisions == { })
+        "App `${system}.${appNameCollision}` is defined by nixverse and `${appOutputPath}`";
+      {
+        ${system} = nixverseApps // userApps;
+      }
+    ) systems
+  );
 
   getOutputs' =
     system:

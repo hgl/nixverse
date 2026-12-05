@@ -10,8 +10,6 @@ let
 in
 {
   inherit internal;
-  concatMapAttrsToList = f: attrs: lib.concatLists (lib.mapAttrsToList f attrs);
-  concatMapListToAttrs = f: list: lib.zipAttrsWith (name: values: lib.last values) (map f list);
   load =
     {
       inputs,

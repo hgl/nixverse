@@ -14,20 +14,22 @@ in
   getNodeNames =
     nodeNames:
     lib.attrNames (
-      lib'.concatMapListToAttrs (
-        nodeName:
-        let
-          node = nodes.${nodeName};
-        in
-        assert lib.assertMsg (lib.hasAttr nodeName nodes) "Unknown node ${nodeName}";
-        {
-          host = {
-            ${nodeName} = true;
-          };
-          group = lib.mapAttrs (nodeName: node: true) node.hosts;
-        }
-        .${node.type}
-      ) nodeNames
+      lib.mergeAttrsList (
+        map (
+          nodeName:
+          let
+            node = nodes.${nodeName};
+          in
+          assert lib.assertMsg (lib.hasAttr nodeName nodes) "Unknown node ${nodeName}";
+          {
+            host = {
+              ${nodeName} = true;
+            };
+            group = lib.mapAttrs (nodeName: node: true) node.hosts;
+          }
+          .${node.type}
+        ) nodeNames
+      )
     );
   validNodeName =
     nodeName:
@@ -83,24 +85,26 @@ in
       ) nodeNames
     );
   userMakefile = lib.concatLines (
-    lib'.concatMapAttrsToList (
-      nodeName: node:
-      {
-        host = [
-          ".PHONY: nodes/${nodeName}"
-          "node_${nodeName}_os := ${node.os}"
-          "node_${nodeName}_channel := ${node.channel}"
-        ];
-        group = [
-          ".PHONY: nodes/${nodeName}"
-          "nodes/${nodeName}: ${
-            toString (map (descendantName: "nodes/${descendantName}") (lib.attrNames node.descendants))
-          }"
-          "group_${nodeName}_nodes := ${toString (lib.attrNames node.hosts)}"
-        ];
-      }
-      .${node.type}
-    ) nodes
+    lib.concatAttrValues (
+      lib.mapAttrs (
+        nodeName: node:
+        {
+          host = [
+            ".PHONY: nodes/${nodeName}"
+            "node_${nodeName}_os := ${node.os}"
+            "node_${nodeName}_channel := ${node.channel}"
+          ];
+          group = [
+            ".PHONY: nodes/${nodeName}"
+            "nodes/${nodeName}: ${
+              toString (map (descendantName: "nodes/${descendantName}") (lib.attrNames node.descendants))
+            }"
+            "group_${nodeName}_nodes := ${toString (lib.attrNames node.hosts)}"
+          ];
+        }
+        .${node.type}
+      ) nodes
+    )
   );
   getNodeInstallCommands =
     {

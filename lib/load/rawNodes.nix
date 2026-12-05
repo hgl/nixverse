@@ -91,9 +91,9 @@ let
       path = "${userFlakePath}/${dir}";
       privatePath = "${userFlakePath}/private/${dir}";
       parentNames = lib.attrNames (
-        lib'.concatMapListToAttrs (
-          raw: lib.optionalAttrs (raw ? parentName) { ${raw.parentName} = true; }
-        ) raws
+        lib.mergeAttrsList (
+          map (raw: lib.optionalAttrs (raw ? parentName) { ${raw.parentName} = true; }) raws
+        )
       );
     }
     // lib.optionalAttrs (type == "host") {
@@ -101,38 +101,42 @@ let
     }
     // lib.optionalAttrs (type == "group") {
       childNames = lib.attrNames (
-        lib'.concatMapListToAttrs (def: lib.removeAttrs def.value [ "common" ]) defs
+        lib.mergeAttrsList (map (def: lib.removeAttrs def.value [ "common" ]) defs)
       );
     }
   ) expandedNodes;
   expandedNodes = lib.zipAttrs (
-    lib'.concatMapAttrsToList (
-      nodeName: raws:
-      let
-        inherit (lib.head raws) type;
-      in
-      lib.optionals (type == "group") (
-        lib.concatMap (
-          raw:
-          let
-            children = lib.removeAttrs raw.def.value [ "common" ];
-          in
-          lib.mapAttrsToList (childName: childRaw: {
-            ${childName} = {
-              type = null;
-              dir = "nodes/${nodeName}/${childName}";
-              parentName = nodeName;
-            };
-          }) children
-        ) raws
-      )
-    ) slicedNodes
-    ++ lib'.concatMapAttrsToList (
-      nodeName: raws:
-      map (raw: {
-        ${nodeName} = raw;
-      }) raws
-    ) slicedNodes
+    lib.concatAttrValues (
+      lib.mapAttrs (
+        nodeName: raws:
+        let
+          inherit (lib.head raws) type;
+        in
+        lib.optionals (type == "group") (
+          lib.concatMap (
+            raw:
+            let
+              children = lib.removeAttrs raw.def.value [ "common" ];
+            in
+            lib.mapAttrsToList (childName: childRaw: {
+              ${childName} = {
+                type = null;
+                dir = "nodes/${nodeName}/${childName}";
+                parentName = nodeName;
+              };
+            }) children
+          ) raws
+        )
+      ) slicedNodes
+    )
+    ++ lib.concatAttrValues (
+      lib.mapAttrs (
+        nodeName: raws:
+        map (raw: {
+          ${nodeName} = raw;
+        }) raws
+      ) slicedNodes
+    )
   );
   slicedNodes = lib.zipAttrsWith (
     nodeName: raws:
@@ -160,49 +164,51 @@ let
   loadDir =
     dir:
     lib.optionals (lib.pathExists "${dir}/nodes") (
-      lib'.concatMapAttrsToList (
-        nodeName: type:
-        let
-          hostFile = "${dir}/nodes/${nodeName}/host.nix";
-          hostValue = import hostFile;
-          groupFile = "${dir}/nodes/${nodeName}/group.nix";
-          groupValue = import groupFile;
-          raws =
-            assert lib.assertMsg (
-              lib.match "[^[:space:]._]+" nodeName != null
-            ) "Node name cannot contain any space, . (dot) or _ (underscore): ${dir}/nodes/${nodeName}";
-            assert lib.assertMsg (
-              nodeName != "current"
-            ) "Node name \"current\" is reserved: ${dir}/nodes/${nodeName}";
-            lib.optional (lib.pathExists hostFile) {
-              ${nodeName} = {
-                type = "host";
-                def = {
-                  loc = [ ];
-                  file = hostFile;
-                  value = hostValue;
+      lib.concatAttrValues (
+        lib.mapAttrs (
+          nodeName: type:
+          let
+            hostFile = "${dir}/nodes/${nodeName}/host.nix";
+            hostValue = import hostFile;
+            groupFile = "${dir}/nodes/${nodeName}/group.nix";
+            groupValue = import groupFile;
+            raws =
+              assert lib.assertMsg (
+                lib.match "[^[:space:]._]+" nodeName != null
+              ) "Node name cannot contain any space, . (dot) or _ (underscore): ${dir}/nodes/${nodeName}";
+              assert lib.assertMsg (
+                nodeName != "current"
+              ) "Node name \"current\" is reserved: ${dir}/nodes/${nodeName}";
+              lib.optional (lib.pathExists hostFile) {
+                ${nodeName} = {
+                  type = "host";
+                  def = {
+                    loc = [ ];
+                    file = hostFile;
+                    value = hostValue;
+                  };
+                };
+              }
+              ++ lib.optional (lib.pathExists groupFile) {
+                ${nodeName} = {
+                  type = "group";
+                  def = {
+                    loc = [ ];
+                    file = groupFile;
+                    value = groupValue;
+                  };
                 };
               };
-            }
-            ++ lib.optional (lib.pathExists groupFile) {
-              ${nodeName} = {
-                type = "group";
-                def = {
-                  loc = [ ];
-                  file = groupFile;
-                  value = groupValue;
-                };
-              };
-            };
-          n = lib.length raws;
-        in
-        lib.optional (nodeName != "common" && n != 0) (
-          assert lib.assertMsg (
-            n == 1
-          ) "${nodeName} cannot simultaneously be a host (${hostFile}) and a group (${groupFile})";
-          lib.head raws
-        )
-      ) (builtins.readDir "${dir}/nodes")
+            n = lib.length raws;
+          in
+          lib.optional (nodeName != "common" && n != 0) (
+            assert lib.assertMsg (
+              n == 1
+            ) "${nodeName} cannot simultaneously be a host (${hostFile}) and a group (${groupFile})";
+            lib.head raws
+          )
+        ) (builtins.readDir "${dir}/nodes")
+      )
     );
   recursiveFoldParentNames =
     f: nul: nodeNames:

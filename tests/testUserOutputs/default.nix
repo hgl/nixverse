@@ -53,20 +53,22 @@ in
           perSystemArgPkgs' = "foo-x86_64-linux";
         };
       }
-      // lib'.concatMapListToAttrs (
-        system:
-        lib.optionalAttrs (system != "x86_64-linux") {
-          ${system} = {
-            bar = true;
-            perSystemPkgs' = "foo-${system}";
-            perSystemDevShellPackages' = [
-              "gawk"
-              "hello"
-            ];
-            perSystemArgPkgs' = "foo-${system}";
-          };
-        }
-      ) systems;
+      // lib.mergeAttrsList (
+        map (
+          system:
+          lib.optionalAttrs (system != "x86_64-linux") {
+            ${system} = {
+              bar = true;
+              perSystemPkgs' = "foo-${system}";
+              perSystemDevShellPackages' = [
+                "gawk"
+                "hello"
+              ];
+              perSystemArgPkgs' = "foo-${system}";
+            };
+          }
+        ) systems
+      );
       apps = lib.genAttrs systems (_: {
         nixverse = true;
         default = true;

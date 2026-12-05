@@ -174,18 +174,20 @@
       lib.concatMap (
         dir:
         lib.optionals (lib.pathExists dir) (
-          lib'.concatMapAttrsToList (
-            subdir: type:
-            lib.concatMap (
-              name:
-              let
-                paths = lib'.optionalImportPath "${dir}/${subdir}" name;
-              in
-              lib.optional (paths != [ ]) {
-                ${subdir} = lib.head paths;
-              }
-            ) names
-          ) (builtins.readDir dir)
+          lib.concatAttrValues (
+            lib.mapAttrs (
+              subdir: type:
+              lib.concatMap (
+                name:
+                let
+                  paths = lib'.optionalImportPath "${dir}/${subdir}" name;
+                in
+                lib.optional (paths != [ ]) {
+                  ${subdir} = lib.head paths;
+                }
+              ) names
+            ) (builtins.readDir dir)
+          )
         )
       ) dirs
     );
@@ -231,27 +233,29 @@
         lib.optional (lib.pathExists dir) (
           let
             attrs = lib.zipAttrs (
-              lib'.concatMapAttrsToList (
-                name: type:
-                let
-                  basename = lib.removeSuffix ".nix" name;
-                  defaultPath = "${dir}/${name}/default.nix";
-                in
-                if basename != name then
-                  [
-                    {
-                      ${basename} = "${dir}/${name}";
-                    }
-                  ]
-                else if lib.pathExists defaultPath then
-                  [
-                    {
-                      ${name} = defaultPath;
-                    }
-                  ]
-                else
-                  [ ]
-              ) (builtins.readDir dir)
+              lib.concatAttrValues (
+                lib.mapAttrs (
+                  name: type:
+                  let
+                    basename = lib.removeSuffix ".nix" name;
+                    defaultPath = "${dir}/${name}/default.nix";
+                  in
+                  if basename != name then
+                    [
+                      {
+                        ${basename} = "${dir}/${name}";
+                      }
+                    ]
+                  else if lib.pathExists defaultPath then
+                    [
+                      {
+                        ${name} = defaultPath;
+                      }
+                    ]
+                  else
+                    [ ]
+                ) (builtins.readDir dir)
+              )
             );
           in
           lib.mapAttrs (
