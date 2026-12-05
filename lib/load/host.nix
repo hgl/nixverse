@@ -125,7 +125,15 @@ let
         }, required by host ${hostName}";
       {
         imports = [ inputs'.sops-nix.modules.sops ];
-        sops.defaultSopsFile = lib.mkDefault secretsPaths;
+        # Copied into the store on its own. A path inside the flake's source
+        # would make the host's system refer to the whole source, so every
+        # deploy would copy the entire repository to the host.
+        sops.defaultSopsFile = lib.mkDefault (
+          builtins.path {
+            path = secretsPaths;
+            name = "${hostName}-secrets.yaml";
+          }
+        );
       }
     )
     ++ lib.optional (enabledHomeFiles != { }) (
