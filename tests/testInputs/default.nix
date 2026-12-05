@@ -10,7 +10,8 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  inherit (outputs.nixverse) nodes;
+  # The hosts and groups, by name.
+  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
 in
 {
   inputs = {

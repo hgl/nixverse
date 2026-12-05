@@ -6,13 +6,15 @@
   getUserPkgs,
   getUserInputs,
   getUserModules,
-  getUserBundles,
-  getUserBundlePkgs,
-  userNodes,
+  userServices,
+  getUserNodes,
   rawNode,
 }:
 let
   hostName = rawNode.name;
+  # What the host's configurations get as `nodes`, with the host itself as
+  # `current`.
+  nodes = getUserNodes { current = hostName; };
   inherit (metaConfig) os channel system;
   metaConfig =
     let
@@ -20,8 +22,7 @@ let
         (lib.evalModules {
           specialArgs = {
             lib' = userLib;
-            inherit inputs';
-            nodes = userNodes;
+            inherit inputs' nodes;
           };
           modules = [
             ./modules/nixos/assertions.nix
@@ -96,8 +97,8 @@ let
       lib' = userLib;
       inherit inputs';
       modules' = getUserModules os;
-      inherit bundles';
-      nodes = userNodes;
+      services' = userServices;
+      inherit nodes;
     }
     // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
       privatePath = "${userFlakePath}/private";
@@ -150,8 +151,7 @@ let
                 moduleType = "home";
               };
               modules' = getUserModules "home";
-              bundles' = getBundles "home";
-              nodes = userNodes;
+              inherit nodes;
             };
             users = lib.mapAttrs' (
               key: paths:
@@ -170,17 +170,10 @@ let
   # The packages are built with the configuration's nixpkgs, which only the
   # configuration itself knows. Importing a module or a role doesn't need them,
   # so they can still come with the arguments imports are resolved with.
-  pkgs' = getUserPkgs channel configuration.pkgs;
-  bundlePkgs = getUserBundlePkgs {
-    inherit inputs' pkgs';
+  pkgs' = getUserPkgs {
+    inherit inputs';
     inherit (configuration) pkgs;
   };
-  # What configurations of a type get as `bundles'`: each bundle's packages,
-  # modules and roles.
-  getBundles =
-    moduleType:
-    lib.mapAttrs (bundleName: bundle: bundle // bundlePkgs.${bundleName}) (getUserBundles moduleType);
-  bundles' = getBundles os;
   configurationPaths =
     let
       paths = recursiveFindFiles "configuration.nix";
@@ -262,19 +255,20 @@ lib.removeAttrs rawNode [
   "createdByGroup"
   "parentNames"
   "groupNames"
+  "recursiveFoldParentNames"
+  "recursiveFoldChildNames"
 ]
 // metaConfig
 // {
-  parents = lib.genAttrs rawNode.parentNames (name: userNodes.${name});
-  groups = lib.genAttrs rawNode.groupNames (name: userNodes.${name});
+  parents = lib.genAttrs rawNode.parentNames (name: nodes.groups.${name});
+  groups = lib.genAttrs rawNode.groupNames (name: nodes.groups.${name});
   inherit
     configuration
     diskConfigPaths
     sshHostKeyPath
     pkgs'
-    bundles'
     ;
-  inherit (configuration) config pkgs;
+  inherit (configuration) config pkgs graph;
   lib = configuration.pkgs.lib;
   lib' = userLib;
   dir = lib.removePrefix "${userFlakePath}/" rawNode.path;

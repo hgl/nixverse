@@ -13,7 +13,7 @@ let
 in
 {
   osTypeModuleCollision = {
-    expr = outputs.nixverse.nodes.node0.config.networking.hostName;
+    expr = outputs.nixverse.nodes.hosts.node0.config.networking.hostName;
     expectedError = {
       type = "ThrownError";
       msg = "Module `collide` exists in both `modules/os/collide.nix` and `modules/nixos/collide.nix`";

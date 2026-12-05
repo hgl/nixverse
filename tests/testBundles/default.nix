@@ -10,9 +10,12 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  inherit (outputs.nixverse) nodes;
+  # The hosts and groups, by name.
+  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
 in
 {
+  # A bundle's packages, modules and services are with the flake's own, in
+  # pkgs', modules' and services'.
   bundles = {
     expr = {
       inherit (nodes.node0.config)
@@ -30,7 +33,6 @@ in
         folderOsModuleValue
         folderOverrideModuleValue
         hasBundleInput
-        bundlesInRootArgs
         ;
     };
     expected = {
@@ -48,23 +50,33 @@ in
       folderOsModuleValue = "folder-os-module";
       folderOverrideModuleValue = "folder-nixos-module";
       hasBundleInput = false;
-      bundlesInRootArgs = false;
     };
   };
-  roles = {
+  # The hosts importing a module, from their module graphs, and the hosts
+  # playing a role.
+  nodes = {
+    expr = builtins.fromJSON nodes.node1.config.environment.etc.nodes.text;
+    expected = {
+      hosts = [
+        "node0"
+        "node1"
+      ];
+      groups = [ ];
+      current = "node1";
+      rootModule = [ "node0" ];
+      privateModule = [ "node0" ];
+      pairServer = [ "node0" ];
+    };
+  };
+  services = {
     expr = {
-      inherit (nodes.node0.config) serverRoleValue roleNames;
-      inherit (nodes.node1.config) clientRoleValue;
+      server = nodes.node0.config.environment.etc.pair-server.text;
+      client = nodes.node1.config.environment.etc.pair-client.text;
     };
     expected = {
-      serverRoleValue = "private-server";
-      # Not the role only home configurations can import.
-      roleNames = [
-        "client"
-        "server"
-        "unused"
-      ];
-      clientRoleValue = "client";
+      # The private service, which builds on the public one.
+      server = "private server, clients: node1";
+      client = "client of node0";
     };
   };
 }

@@ -3,11 +3,13 @@
   lib',
   inputs,
   userLib,
+  rawNodes,
   userNodes,
-  nodes,
 }:
 raw:
 let
+  # The hosts and groups, by name.
+  nodes = userNodes.hosts // userNodes.groups;
   secretsAttrs = lib.toFunction raw {
     lib = inputs.nixpkgs-unstable.lib;
     lib' = userLib;
@@ -39,10 +41,7 @@ let
   ) secrets.nodes;
   nodesSecrets = lib.mapAttrs (
     nodeName: _:
-    let
-      node = nodes.${nodeName};
-    in
-    node.recursiveFoldParentNames (
+    rawNodes.${nodeName}.recursiveFoldParentNames (
       acc: parentNames: _:
       lib.recursiveUpdate (builtins.foldl' (
         acc: parentName: lib.recursiveUpdate acc secrets.nodes.${parentName} or { }

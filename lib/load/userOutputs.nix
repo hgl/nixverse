@@ -8,12 +8,11 @@
   userLib,
   getUserInputs,
   getUserPkgs,
-  getUserBundlePkgs,
-  getNodeTests,
+  getUserTests,
   systems,
+  # For what only nixverse itself uses of a node, like how its groups nest.
+  rawNodes,
   userNodes,
-  userOutputsNodes,
-  nodes,
 }:
 let
   getOutputPaths =
@@ -111,7 +110,7 @@ let
         lib.toFunction (import path) {
           inherit inputs lib;
           outputs = finalOutputs;
-          nodes = userOutputsNodes;
+          nodes = userNodes;
         };
     }
   ) flakeOutputPaths;
@@ -122,17 +121,12 @@ let
       let
         pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
         os = if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "nixos";
-        pkgs' = getUserPkgs "unstable" pkgs;
-        # Only the packages, which are all that's the same on every node and
-        # for every module type.
-        bundles' = getUserBundlePkgs {
-          inputs' = getUserInputs {
-            inherit system os;
-            channel = "unstable";
-            moduleType = os;
-          };
-          inherit pkgs pkgs';
+        inputs' = getUserInputs {
+          inherit system os;
+          channel = "unstable";
+          moduleType = os;
         };
+        pkgs' = getUserPkgs { inherit pkgs inputs'; };
       in
       lib.mapAttrs (outputName: paths: {
         ${system} = mergeOutputPathValues {
@@ -146,11 +140,10 @@ let
                 system
                 pkgs
                 pkgs'
-                bundles'
                 ;
               inputs' = getInputs' system;
               outputs' = getOutputs' system;
-              nodes = userOutputsNodes;
+              nodes = userNodes;
             };
         };
       }) perSystemOutputPaths
@@ -189,6 +182,34 @@ let
       flakeOutput // lib.mapAttrs mergeSystemOutput perSystemOutput;
 
   userOutputs = flakeOutputs // lib.mapAttrs mergePerSystemOutput perSystemOutputs;
+
+  # The tests, next to the checks defined in `outputs`.
+  checks =
+    let
+      userChecks = userOutputs.checks or { };
+    in
+    assert lib.assertMsg (lib.isAttrs userChecks) "Flake output `checks` must be an attribute set";
+    userChecks
+    // lib.genAttrs systems (
+      system:
+      let
+        pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
+        os = if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "nixos";
+        tests = getUserTests {
+          inherit system os pkgs;
+          inputs' = getUserInputs {
+            inherit system os;
+            channel = "unstable";
+            moduleType = os;
+          };
+        };
+        systemChecks = userChecks.${system} or { };
+        collisions = lib.intersectAttrs tests systemChecks;
+      in
+      assert lib.assertMsg (collisions == { })
+        "Check `${system}.${lib.head (lib.attrNames collisions)}` is defined by `outputs` and is also a test's id";
+      systemChecks // tests
+    );
 
   apps = lib'.concatMapListToAttrs (
     system:
@@ -239,28 +260,23 @@ let
     os:
     lib.concatMapAttrs (
       name: node:
-      if node.type == "host" && node.os == os then
+      if node.os == os then
         {
           ${name} = node.configuration;
         }
       else
         { }
-    ) nodes;
+    ) userNodes.hosts;
 
   finalOutputs =
     {
       lib = userLib;
       nixosConfigurations = loadConfigurations "nixos";
       darwinConfigurations = loadConfigurations "darwin";
-      inherit apps;
+      inherit apps checks;
       nixverse = {
-        inherit
-          lib
-          lib'
-          userNodes
-          nodes
-          getNodeTests
-          ;
+        inherit lib lib';
+        nodes = userNodes;
         inherit (userFlake) inputs;
         getSecrets = import ./getSecrets.nix {
           inherit
@@ -268,8 +284,8 @@ let
             lib'
             inputs
             userLib
+            rawNodes
             userNodes
-            nodes
             ;
         };
       }
@@ -281,7 +297,6 @@ let
           inputs
           userFlakePath
           userNodes
-          nodes
           ;
       };
     }
@@ -291,6 +306,7 @@ let
       "darwinConfigurations"
       "nixverse"
       "apps"
+      "checks"
     ];
 in
 assert lib.assertMsg (

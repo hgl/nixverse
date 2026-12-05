@@ -5,14 +5,14 @@
   ...
 }:
 let
-  getModules = import ../../lib/load/getModules.nix {
-    inherit lib lib';
-    userFlakePath = userFlake.outPath;
+  userFlakePath = userFlake.outPath;
+  getUserModules = import ../../lib/load/getUserModules.nix {
+    inherit lib userFlakePath;
+    genUserPathAttrs = import ../../lib/load/genUserPathAttrs.nix {
+      inherit lib lib' userFlakePath;
+      userBundleNames = [ ];
+    };
   };
-  getUserModules = getModules [
-    "${userFlake.outPath}/modules"
-    "${userFlake.outPath}/private/modules"
-  ];
   evalModule = module: (lib.evalModules { modules = [ module ]; }).config.test;
 in
 {

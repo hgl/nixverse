@@ -5,8 +5,11 @@
   inputs,
   userFlakePath,
   userNodes,
-  nodes,
 }:
+let
+  # The hosts and groups, by name.
+  nodes = userNodes.hosts // userNodes.groups;
+in
 {
   getNodeNames =
     nodeNames:

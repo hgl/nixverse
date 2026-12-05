@@ -62,139 +62,63 @@ let
     lib.unique (
       getBundleNames "${userFlakePath}/private/bundles" ++ getBundleNames "${userFlakePath}/bundles"
     );
+  genUserPathAttrs = import ./genUserPathAttrs.nix {
+    inherit
+      lib
+      lib'
+      userFlakePath
+      userBundleNames
+      ;
+  };
   getUserPkgs = import ./getUserPkgs.nix {
     inherit
       lib
-      lib'
       self
-      getUserInputs
-      userFlakePath
+      lib'
+      genUserPathAttrs
       ;
   };
-  getModules = import ./getModules.nix {
+  # The custom modules of a type (`nixos`, `darwin` or `home`).
+  getUserModules = import ./getUserModules.nix {
+    inherit
+      lib
+      userFlakePath
+      genUserPathAttrs
+      ;
+  };
+  userServices = import ./userServices.nix {
     inherit
       lib
       lib'
-      userFlakePath
+      inputs
+      genUserPathAttrs
       ;
   };
-  # The custom modules of a type (`nixos`, `darwin` or `home`) in `modules`.
-  getUserModules = getModules [
-    "${userFlakePath}/modules"
-    "${userFlakePath}/private/modules"
-  ];
-  getUserBundlePkgs = import ./getUserBundlePkgs.nix {
-    inherit
-      lib
-      lib'
-      self
-      userFlakePath
-      userBundleNames
-      ;
-  };
-  getUserBundles = import ./getUserBundles.nix {
+  getUserTests = import ./getUserTests.nix {
     inherit
       lib
       lib'
       userFlakePath
       userBundleNames
-      getModules
+      userLib
+      getUserModules
+      userServices
+      getUserPkgs
       ;
   };
-  userTests = import ./getUserTests.nix {
+  getUserNodes = import ./getUserNodes.nix {
     inherit
       lib
       lib'
-      userFlakePath
-      userBundleNames
-      ;
-  };
-  getNodeTests = import ./getNodeTests.nix {
-    inherit
-      lib
       userFlakePath
       userLib
-      userTests
       getUserInputs
       getUserModules
       getUserPkgs
-      userNodes
-      nodes
+      userServices
+      rawNodes
       ;
   };
-  userOutputsNodes = lib.mapAttrs (
-    _: node:
-    {
-      host = lib.removeAttrs node [
-        "configuration"
-        "dir"
-        "diskConfigPaths"
-        "sshHostKeyPath"
-        "recursiveFoldParentNames"
-      ];
-      group = lib.removeAttrs node [
-        "recursiveFoldChildNames"
-      ];
-    }
-    .${node.type}
-  ) nodes;
-  userNodes = lib.mapAttrs (
-    _: node:
-    {
-      host = lib.removeAttrs node [
-        "lib"
-        "lib'"
-        "pkgs"
-        "pkgs'"
-        "bundles'"
-      ];
-      group = lib.removeAttrs node [
-        "lib"
-        "lib'"
-        "pkgs"
-        "pkgs'"
-        "bundles'"
-      ];
-    }
-    .${node.type}
-  ) userOutputsNodes;
-  nodes = lib.mapAttrs (
-    nodeName: rawNode:
-    {
-      host = import ./host.nix {
-        inherit
-          lib
-          lib'
-          userFlakePath
-          userLib
-          getUserModules
-          getUserBundles
-          getUserBundlePkgs
-          rawNode
-          getUserPkgs
-          getUserInputs
-          ;
-        userNodes = lib.concatMapAttrs (
-          name: node:
-          {
-            ${name} = node;
-          }
-          // lib.optionalAttrs (name == nodeName) {
-            current = node;
-          }
-        ) userNodes;
-      };
-      group = import ./group.nix {
-        inherit
-          lib
-          lib'
-          userNodes
-          rawNode
-          ;
-      };
-    }
-    .${rawNode.type}
-  ) rawNodes;
   rawNodes = import ./rawNodes.nix {
     inherit
       lib
@@ -213,13 +137,11 @@ let
       userLib
       getUserInputs
       getUserPkgs
-      getUserBundlePkgs
-      getNodeTests
+      getUserTests
       systems
-      nodes
-      userNodes
-      userOutputsNodes
+      rawNodes
       ;
+    userNodes = getUserNodes { };
   };
 in
 assert lib.assertMsg (

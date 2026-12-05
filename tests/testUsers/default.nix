@@ -10,7 +10,8 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  inherit (outputs.nixverse) nodes;
+  # The hosts and groups, by name.
+  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
 in
 {
   # Profile `main` is mapped to the user name set on the node, and config from

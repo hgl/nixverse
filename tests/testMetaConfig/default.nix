@@ -10,7 +10,8 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  inherit (outputs.nixverse) nodes;
+  # The hosts and groups, by name.
+  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
   updateHwCommand =
     nodeName:
     (builtins.head (
@@ -120,7 +121,8 @@ in
     expected = {
       targetHost = "1 baz 1 args x86_64-linux";
       pkg = "x86_64-linux";
-      userNodePackages = "false false false false";
+      # Configurations get a node's packages and libs, as outputs do.
+      userNodePackages = "true true true true";
     };
   };
   update-hw-disk-config = {

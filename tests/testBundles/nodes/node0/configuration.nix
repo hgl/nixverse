@@ -3,7 +3,7 @@
   inputs',
   modules',
   pkgs',
-  bundles',
+  services',
   ...
 }:
 let
@@ -13,14 +13,14 @@ let
 in
 {
   imports = [
+    modules'.rootModule
     modules'.bundleModule
-    bundles'.sample.modules.bundleModule
-    bundles'.sample.modules.publicOnlyModule
-    bundles'.sample.modules.privateModule
-    bundles'.folderOnly.modules.folderOnlyModule
-    bundles'.folderOnly.modules.folderOsModule
-    bundles'.folderOnly.modules.folderOverrideModule
-    bundles'.sample.roles.server
+    modules'.publicOnlyModule
+    modules'.privateModule
+    modules'.folderOnlyModule
+    modules'.folderOsModule
+    modules'.folderOverrideModule
+    services'.pair.config.roles.server
   ];
 
   options = {
@@ -37,28 +37,18 @@ in
     folderOnlyModuleValue = str;
     folderOsModuleValue = str;
     folderOverrideModuleValue = str;
-    serverRoleValue = str;
     hasBundleInput = lib.mkOption {
       type = lib.types.bool;
-    };
-    bundlesInRootArgs = lib.mkOption {
-      type = lib.types.bool;
-    };
-    roleNames = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
     };
   };
 
   config = {
-    rootPkg = pkgs'.pkg;
-    bundlePkg = bundles'.sample.pkgs.pkg;
-    publicOnlyPkg = bundles'.sample.pkgs.publicOnlyPkg;
-    extraPkg = bundles'.sample.pkgs.extra;
-    folderOnlyPkg = bundles'.folderOnly.pkgs.folderOnlyPkg;
-    usesOthersPkg = bundles'.sample.pkgs.usesOthers;
+    rootPkg = pkgs'.rootPkg;
+    bundlePkg = pkgs'.pkg;
+    publicOnlyPkg = pkgs'.publicOnlyPkg;
+    extraPkg = pkgs'.extra;
+    folderOnlyPkg = pkgs'.folderOnlyPkg;
+    usesOthersPkg = pkgs'.usesOthers;
     hasBundleInput = inputs' ? sample || inputs' ? folderOnly;
-    # A bundle's packages and modules are only reachable through the bundle.
-    bundlesInRootArgs = pkgs' ? extra || modules' ? publicOnlyModule;
-    roleNames = lib.attrNames bundles'.sample.roles;
   };
 }

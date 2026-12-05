@@ -33,7 +33,6 @@ Manage nodes.
 Commands:
   install      install NixOS to nodes
   deploy       manage nodes
-  check        run the tests of what nodes use
   update-hw    update the hardware configurations of nodes
   eval         eval a nix expression against nodes
 
@@ -294,109 +293,6 @@ EOF
 	fi
 
 	parallel-run "$parallel" "$dir/cmds.json"
-}
-
-cmd_help_node_check() {
-	cat <<EOF
-Usage: nixverse node check [<option>...] <node>...
-
-Run the tests of the packages, modules and bundles the nodes use, each with the
-node's nixpkgs, channel and system. Nodes that would run a test identically
-share one run.
-
-Options:
-  -h, --help                show this help
-EOF
-}
-cmd_node_check() {
-	local args
-	args=$(getopt -n nixverse -o 'h' --long 'help' -- "$@")
-	eval set -- "$args"
-	unset args
-
-	while true; do
-		case $1 in
-		-h | --help)
-			cmd help node check
-			return
-			;;
-		--)
-			shift
-			break
-			;;
-		*)
-			echo >&2 "Unhandled flag $1"
-			return 1
-			;;
-		esac
-	done
-
-	if [[ $# = 0 ]]; then
-		cmd help node check >&2
-		return 1
-	fi
-
-	local flake
-	flake=$(find_flake)
-
-	local dir
-	dir=$(
-		eval_flake --write "$flake" <<EOF
-let
-  inherit (flake.nixverse) lib getNodeNames getNodeTests;
-  nodeNames = getNodeNames (lib.splitString " " "$*");
-in
-{
-  "tests.json" = builtins.toJSON (getNodeTests nodeNames);
-}
-EOF
-	)
-	# shellcheck disable=SC2064
-	trap_add "rm -r '$dir'" EXIT
-
-	# A test whose modules a node doesn't import applies to it only if the node's
-	# system depends on one of its packages.
-	local runs=''
-	local node_tests node system requisites drv id applies packages package
-	while IFS= read -r node_tests; do
-		node=$(jq --raw-output '.node' <<<"$node_tests")
-		system=$(jq --raw-output '.system // empty' <<<"$node_tests")
-		requisites=$'\n'
-		if [[ -n $system ]]; then
-			requisites+=$(nix-store --query --requisites "$system")$'\n'
-		fi
-		while IFS=$'\t' read -r drv id applies packages; do
-			if [[ $applies = false ]]; then
-				for package in $packages; do
-					if [[ $requisites = *$'\n'"$package"$'\n'* ]]; then
-						applies=true
-						break
-					fi
-				done
-			fi
-			if [[ $applies = true ]]; then
-				runs+="$drv"$'\t'"$id"$'\t'"$node"$'\n'
-			fi
-		done < <(jq --raw-output '.tests[] | [.drvPath, .id, .moduleUsed, (.packages | join(" "))] | @tsv' <<<"$node_tests")
-	done < <(jq --compact-output '.[]' "$dir/tests.json")
-
-	if [[ -z $runs ]]; then
-		echo >&2 "No tests apply to $*"
-		return
-	fi
-
-	# One line per run: the test and the nodes sharing it.
-	echo >&2 "Running:"
-	jq --raw-input --slurp --raw-output '
-		split("\n") | map(select(. != "") | split("\t")) | group_by(.[0]) | .[]
-		| "  \(.[0][1]) (\(map(.[2]) | join(", ")))"
-	' <<<"$runs" >&2
-
-	local drvs=()
-	while IFS= read -r drv; do
-		drvs+=("$drv^*")
-	done < <(cut -f 1 <<<"${runs%$'\n'}" | sort -u)
-	nix build --no-link --keep-going --print-build-logs "${drvs[@]}"
 }
 
 cmd_help_node_deploy() {
@@ -753,7 +649,8 @@ Evaluate a Nix expression, with these variables available:
   lib           nixpkgs lib
   lib'          your custom lib
   inputs        flake inputs
-  nodes         all nodes
+  nodes         the nodes, like configurations get them: nodes.hosts.<name>,
+                nodes.groups.<name>, nodes.services and nodes.modules
 
 Options:
   -h, --help    show this help
@@ -797,7 +694,7 @@ let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
   lib' = flake.lib;
   inherit (flake.nixverse) inputs;
-  nodes = flake.nixverse.userNodes;
+  inherit (flake.nixverse) nodes;
 in
 $expr
 EOF
@@ -1231,7 +1128,8 @@ Evaluate a Nix expression, with these variables available:
   lib           nixpkgs lib
   lib'          your custom lib
   inputs        flake inputs
-  nodes         all nodes
+  nodes         the nodes, like configurations get them: nodes.hosts.<name>,
+                nodes.groups.<name>, nodes.services and nodes.modules
   secrets       all secrets
 
 Options:
@@ -1287,7 +1185,7 @@ let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
   lib' = flake.lib;
   inherit (flake.nixverse) inputs;
-  nodes = flake.nixverse.userNodes;
+  inherit (flake.nixverse) nodes;
   secrets = builtins.fromJSON (
     builtins.readFile "$(realpath --no-symlinks "$flake")/build/secrets.json"
   );

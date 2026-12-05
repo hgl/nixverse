@@ -1,0 +1,108 @@
+# The services in `services` directories, the flake's and the bundles', by
+# name (see genUserPathAttrs), which configurations get as `services'`. A
+# private service replaces the public one with the same name.
+#
+# Like lib.evalModules, and nixpkgs' nixosSystem, each is its evaluation: its
+# `config`, with the service's settings and each role's module in
+# roles.<role>, ready to be imported, its `options`, and `extendModules`,
+# which evaluates it again with more modules, such as a test's settings.
+#
+# A service is a module of its own kind, with its name as the `name` argument.
+# It declares its settings as options, sets them, and lists its roles in
+# `roles`, each a module (usually a file) for the nodes playing that part. It
+# can import other services to build on them, and defining a role they have
+# adds to it.
+#
+# A role is imported with the service as the `service` argument:
+#
+#   service.name     the service's name
+#   service.config   its configuration, as above, from the evaluation the
+#                    role comes from, extended or not
+#
+# Each role is imported under a key unique to its service and role,
+# nixverse-service:<name>:<role>, which is how `nodes.services` finds the
+# nodes playing it, in their module graphs (see mkNodes).
+{
+  lib,
+  lib',
+  inputs,
+  genUserPathAttrs,
+}:
+let
+  isFile = value: lib.isPath value || lib.isString value;
+  evalService =
+    name: path:
+    let
+      # A deferredModule, like the nixpkgs type: a module for the nodes, which
+      # every definition of the role adds to. Merged into what nodes import
+      # instead, with the service of the evaluation it's in as the `service`
+      # argument, under its key.
+      roleType =
+        service:
+        lib.mkOptionType {
+          name = "role";
+          description = "role module";
+          descriptionClass = "noun";
+          inherit (lib.types.deferredModule) check;
+          merge =
+            loc: defs:
+            let
+              role = lib.last loc;
+            in
+            {
+              key = "nixverse-service:${name}:${role}";
+              _file = "${path}#roles.${role}";
+              imports = map (withService service role) defs;
+            };
+        };
+      rolesModule =
+        { config, ... }:
+        {
+          options.roles = lib.mkOption {
+            type = lib.types.attrsOf (roleType {
+              inherit name;
+              config = lib.mapAttrs (
+                setting: value:
+                builtins.addErrorContext "while evaluating `${setting}` of the service `${name}`" value
+              ) config;
+            });
+            default = { };
+            description = ''
+              The roles of the service, each a module for the nodes playing
+              that part, imported with the service as the `service` argument.
+            '';
+          };
+        };
+      # A role file is loaded here rather than imported by path, so that two
+      # services sharing one file each get their own copy.
+      withService =
+        service: role: def:
+        let
+          module = if isFile def.value then import def.value else def.value;
+        in
+        {
+          _file = if isFile def.value then toString def.value else "${def.file}, via option roles.${role}";
+          imports = [
+            (
+              if lib.isFunction module then
+                lib.setFunctionArgs (args: module (args // { inherit service; })) (
+                  lib.removeAttrs (lib.functionArgs module) [ "service" ]
+                )
+              else
+                module
+            )
+          ];
+        };
+    in
+    lib.evalModules {
+      class = "nixverse-service";
+      specialArgs = {
+        inherit lib' inputs name;
+      };
+      modules = [
+        rolesModule
+        path
+      ];
+    };
+in
+lib.mapAttrs (name: paths: evalService name (lib.head paths)) (genUserPathAttrs "services")

@@ -1,3 +1,0 @@
-{
-  serverRoleValue = "private-server";
-}
