@@ -140,10 +140,19 @@ A node's meta configuration can be accessed in both `node.nix` and its configura
 }
 ```
 
-- Use `nodes.current` to refer to the current node's meta configuration.
-- Use `nodes.<name>` (e.g., `nodes.hgl`) to refer to another node's meta configuration.
+`nodes` has:
 
-Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `nodes.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
+| Attribute                                  | Description                                                                 |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| `nodes.current`                            | The current node.                                                           |
+| `nodes.hosts.<name>`                       | Each node, like `nodes.hosts.hgl`.                                          |
+| `nodes.groups.<name>`                      | Each [group](#defining-groups).                                             |
+| `nodes.services.<name>.roles.<role>.hosts` | The nodes playing a role of a [service](#defining-services), by name.        |
+| `nodes.modules.<name>.hosts`               | The nodes importing a [custom module](#defining-custom-modules), by name.    |
+
+Which nodes play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `nodes.services` or `nodes.modules`, or evaluation fails with infinite recursion.
+
+Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `nodes.hosts.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
 
 ### Special Node Meta Configuration Values
 
@@ -623,87 +632,153 @@ Modules that belong together with packages, or that set up several nodes to work
 
 ## Defining Bundles
 
-A bundle keeps everything that makes up one thing in one directory, `bundles/<bundle>`: its packages, its modules, and the roles different nodes play in it. Configuration files reach a bundle through the `bundles'` argument, and only through it: what's in a bundle isn't in `pkgs'` or `modules'`, so names only need to be unique within a bundle.
+A bundle keeps everything that makes up one thing in one directory, `bundles/<bundle>`: its packages, its modules, and its services. They're with the flake's own:
 
-| In `bundles/<bundle>`     | Available as                      |
-| ------------------------- | --------------------------------- |
-| `pkgs/<name>`             | `bundles'.<bundle>.pkgs.<name>`    |
-| `modules/<type>/<name>`   | `bundles'.<bundle>.modules.<name>` |
-| `roles/<role>/<type>`     | `bundles'.<bundle>.roles.<role>`   |
+| In `bundles/<bundle>`     | Available as            |
+| ------------------------- | ----------------------- |
+| `pkgs/<name>`             | `pkgs'.<name>`          |
+| `modules/<type>/<name>`   | `modules'.<name>`       |
+| `services/<name>`         | `services'.<name>`      |
 
-Each is a `.nix` file or a directory with a `default.nix`, and packages and modules work like [custom packages](#defining-custom-packages) and [custom modules](#defining-custom-modules), including what `<type>` can be. A bundle's packages build on the custom packages: they get them as `pkgs'`, and each other as `bundles'`, which only has the bundles' packages in it. Custom packages can't use bundles' packages.
+Each is a `.nix` file or a directory with a `default.nix`, and packages, modules and services work like [custom packages](#defining-custom-packages), [custom modules](#defining-custom-modules) and [services](#defining-services), including what `<type>` can be. The flake and its bundles share one namespace: a name in two of them, like `pkgs/foo` and `bundles/<bundle>/pkgs/foo`, is an error. The `private` directory isn't another place: `private/bundles/<bundle>/pkgs/foo` replaces `bundles/<bundle>/pkgs/foo`, as for the flake's own.
+
+## Defining Services
+
+A service is something that runs on one or more nodes, each playing one of its roles, such as a website with a web server and a database. It's defined in `services/<name>.nix` or `services/<name>/default.nix`, or in a [bundle](#defining-bundles), and nodes get it from the `services'` argument, its configuration, roles included, in `services'.<name>.config`. A private service replaces the public one with the same name, and can import it to build on it.
+
+```nix
+# nodes/server0/configuration.nix
+{ services', ... }: {
+  imports = [
+    services'.blog.config.roles.app
+    services'.blog.config.roles.db
+  ];
+}
+```
+
+Only the nodes' imports say what runs where. Moving the database to another node means moving its import there.
+
+A service is a module of its own kind, evaluated once per service, with its name as the `name` argument. It declares its settings as options, sets them, and lists its roles in `roles`:
+
+```nix
+# services/wordpress/default.nix
+{ lib, name, ... }: {
+  options = {
+    domains = lib.mkOption {
+      type = lib.types.nonEmptyListOf lib.types.str;
+    };
+    user = lib.mkOption {
+      type = lib.types.str;
+      default = "wordpress-${name}";
+    };
+  };
+  config.roles = {
+    app = ./app.nix;
+    db = ./db.nix;
+  };
+}
+```
+
+A service can import other services to build on them. Defining a role they have adds to it, and a role they don't have adds a new one:
+
+```nix
+# services/blog/default.nix
+{
+  imports = [ ../wordpress ];
+  domains = [ "blog.example.com" ];
+}
+```
+
+A service is only evaluated when a node imports one of its roles, so a service that leaves a setting without a default, like `wordpress` above, can be built on but not used directly: importing its roles fails with the module system's error for the missing setting.
+
+The options of a service are its own and don't exist in NixOS. Besides its settings, a service only has `roles.<role>`: a module for the nodes playing that role, usually a file.
+
+Like a NixOS system from `nixosSystem`, `services'.<name>` is the service's evaluation: its configuration in `config`, its `options`, and `extendModules`, which evaluates it again with more modules and gives a new evaluation, leaving the original as it is. Its roles get the settings of the evaluation they come from:
+
+```nix
+(services'.blog.extendModules {
+  modules = [ { domains = lib.mkForce [ "blog.test" ]; } ];
+}).config.roles.app
+```
 
 ### Roles
 
-A role is a module for one part of what a bundle sets up, meant for the nodes playing that part. For example, a bundle for a service can have a `server` role and a `client` role, defined next to each other and imported by different nodes:
+A role is a module for a node, with the service as the `service` argument:
+
+| Attribute                | Description                                                       |
+| ------------------------ | ----------------------------------------------------------------- |
+| `service.name`           | The name of the service.                                          |
+| `service.config`         | Its configuration: its settings, such as `service.config.domains`, and its roles' modules in `roles`. It's also what nodes get as `services'.<name>.config`. |
+
+The nodes playing each role are in `nodes.services.<name>.roles.<role>.hosts`, like every node's (see [The `nodes` Argument](#the-nodes-argument)):
 
 ```nix
-# bundles/greet/roles/server/nixos.nix
-{ lib, ... }: {
-  options.services.greet.port = lib.mkOption {
-    type = lib.types.port;
-    default = 8080;
-  };
+# services/wordpress/app.nix
+{ lib, nodes, service, ... }:
+let
+  dbIsLocal = nodes.services.${service.name}.roles.db.hosts ? ${nodes.current.name};
+in
+{
+  services.phpfpm.pools."wordpress-${service.name}".user = service.config.user;
   # ...
 }
 ```
 
-```nix
-# nodes/server0/configuration.nix
-{ bundles', ... }: {
-  imports = [ bundles'.greet.roles.server ];
-}
-```
+Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `service.name` so that they don't collide.
 
-```nix
-# nodes/laptop/configuration.nix
-{ bundles', ... }: {
-  imports = [ bundles'.greet.roles.client ];
-}
-```
-
-A role takes its settings from options like any module, and reaches the nodes playing the other roles through the [`nodes` argument](#the-nodes-argument).
-
-`bundles'.<bundle>.roles` only has the roles that exist for the configuration's type: a role only written for NixOS can't be imported by a Darwin node, and a role with a `home` type is for home manager configurations.
+Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `nodes.services` finds the nodes playing it, so a role's `imports` must not depend on `nodes.services`. Only the role file itself gets the `service` argument, not the files it imports.
 
 ## Defining Tests
 
-Tests live in a `tests` directory next to the package, module, role or bundle they test, in your flake or its `private` directory:
+Tests live in a `tests` directory next to the package, module, service or bundle they test, in your flake or its `private` directory:
 
-| What's tested | Where its tests go                                        |
-| ------------- | --------------------------------------------------------- |
-| a package     | `pkgs/<name>/tests/<test>.nix`                            |
-| a module      | `modules/<type>/<name>/tests/<test>.nix`                  |
-| a role        | `bundles/<bundle>/roles/<role>/<type>/tests/<test>.nix`   |
-| a bundle      | `bundles/<bundle>/tests/<test>.nix`                       |
+| What's tested      | Where its tests go                                                      |
+| ------------------ | ----------------------------------------------------------------------- |
+| a package          | `pkgs/<name>/tests/<test>.nix`                                          |
+| a module           | `modules/<type>/<name>/tests/<test>.nix`                                |
+| a service          | `services/<name>/tests/<test>.nix`                                      |
+| a bundle           | `bundles/<bundle>/tests/<test>.nix`                                     |
 
-Packages and modules in bundles keep their tests next to them too, like `bundles/<bundle>/modules/<type>/<name>/tests/<test>.nix`. A test can also be a directory with a `default.nix`, for example to keep fixtures next to it. Packages, modules and roles need the directory form (`<name>/default.nix`, or `<type>/default.nix` for a role) to have tests.
+Packages, modules and services in bundles keep their tests next to them too, like `bundles/<bundle>/modules/<type>/<name>/tests/<test>.nix`. A test can also be a directory with a `default.nix`, for example to keep fixtures next to it. Packages, modules and services need the directory form (`<name>/default.nix`) to have tests.
 
-Tests are run per node, with `nixverse node check <name>...`, where `<name>...` can be one or more node or group names. A test runs for a node when the node uses what it tests:
+Every test is a check in your flake's `checks` output, named by what it belongs to and its name, like `pkgs/<name>/<test>`, `services/<name>/<test>` or `bundles/<bundle>/modules/<type>/<name>/<test>`, next to the checks you define in `outputs`. So `nix flake check` runs all of them, whether a node uses what they test or not, and `nix build '.#checks.<system>."<id>"'` runs one.
 
-- a module's tests, when the node's configuration imports the module
-- a role's tests, when the node's configuration imports the role
-- a package's tests, when the node's system depends on the package, however it's used
-- a bundle's tests, when the node uses any of the bundle's modules, roles or packages
-
-Each test is built with the node's nixpkgs, channel and system. Nodes that would run a test identically share one run. Tests don't appear in your flake's outputs, so `nix flake check` only runs the checks you define yourself.
+Each test is built for each of the flake's systems with nixpkgs unstable, and gets no node: it tests what it belongs to on its own. A test is left out of a system it doesn't apply to: a NixOS VM test or a nix-darwin test on the other OS, and a package's test where the package isn't available, as its `meta.platforms` says. `nix flake check` only builds the current system's checks unless given `--all-systems`. Building a test for another system, like NixOS VM tests from a Mac, needs a [remote builder](https://nix.dev/manual/nix/latest/advanced-topics/distributed-builds) for that system with the `nixos-test` feature.
 
 A test is one of two kinds, the same as in nixpkgs:
 
-- A NixOS VM test is a NixOS test module, like those in nixpkgs' `nixos/tests`, which Nixverse runs with nixpkgs' [`runNixOSTest`](https://nixos.org/manual/nixpkgs/unstable/#tester-runNixOSTest). It's skipped for a node that isn't NixOS.
+- A NixOS VM test is a NixOS test module, like those in nixpkgs' `nixos/tests`, which Nixverse runs with nixpkgs' [`runNixOSTest`](https://nixos.org/manual/nixpkgs/unstable/#tester-runNixOSTest). It's left out of nix-darwin systems.
 - Any other test is a function called like a package, returning a derivation that builds only if the test passes.
 
 Both get these arguments besides nixpkgs' own:
 
-- `node`: the node being checked, including its evaluated `config`, so a test can use the node's real settings
-- `pkgs'`, `lib'`, `inputs'`, `modules'` and `bundles'`: as in the node's configuration
+- `pkgs'`, `lib'`, `inputs'`, `modules'` and `services'`: as in a node's configuration on the system
 
-The machines of a NixOS VM test get `pkgs'`, `lib'`, `inputs'`, `modules'` and `bundles'` too, like a node's configuration. The test framework's own `nodes` argument stays the test's machines.
+The machines of a NixOS VM test get `pkgs'`, `lib'`, `inputs'`, `modules'` and `services'` too, like a node's configuration, and `nodes` like a node's, with the test's machines as the nodes: `nodes.hosts.<machine>` has the machine's `name` and `config`, `nodes.current` is the machine itself, and `nodes.services` and `nodes.modules` tell what the machines import, from their module graphs. So a role finds the machines playing the service's other roles as it would find nodes. If the test is a directory, a machine's files are in its `nodes/<machine>` directory, available as `path` and `privatePath`, like a node's. The test's own `nodes`, like `nodes.server = { ... }`, still defines its machines.
 
 A test called like a package also gets:
 
-- `runNixOSTest`: runs a NixOS test module, for a test that needs to build one itself. It returns `null`, skipping the test, for a node that isn't NixOS.
-- `runDarwinTest`: nix-darwin can't boot a VM, so like nix-darwin's own tests, this builds a nix-darwin system from a module and runs the module's `test` shell script against the built system, available as `config.out`. It returns `null`, skipping the test, for a node that isn't nix-darwin.
+- `runNixOSTest`: runs a NixOS test module, for a test that needs to build one itself. It returns `null`, leaving the test out, on nix-darwin systems.
+- `runDarwinTest`: nix-darwin can't boot a VM, so like nix-darwin's own tests, this builds a nix-darwin system from a module and runs the module's `test` shell script against the built system, available as `config.out`. It returns `null`, leaving the test out, on NixOS systems.
+
+A service's tests test an instance of it with their own settings, made with `extendModules` (see [Defining Services](#defining-services)), and import its roles into their machines:
+
+```nix
+# services/wordpress/tests/serves.nix
+{ services', ... }:
+let
+  site = services'.wordpress.extendModules {
+    modules = [ { domains = [ "example.test" ]; } ];
+  };
+in
+{
+  name = "wordpress-serves";
+  nodes.server.imports = with site.config.roles; [ proxy app db ];
+  testScript = ''
+    server.wait_for_unit("nginx.service")
+  '';
+}
+```
 
 Nixverse treats a test as a NixOS test module when it's an attribute set, takes the test framework's `config` or `nodes` arguments, or returns a `testScript` instead of a derivation.
 
@@ -777,7 +852,7 @@ By default, a profile is applied to the user of the same name. To share a profil
 
 `nodes/pcs/common/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `nodes.current.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${nodes.current.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
 
-The arguments `nodes`, `inputs` and `pkgs'` are available to the home manager configuration too. And the `modules'` argument contains the modules defined in `modules/home` (see above), like `bundles'` contains the bundles' `home` modules and roles.
+The arguments `nodes`, `inputs` and `pkgs'` are available to the home manager configuration too. And the `modules'` argument contains the modules defined in `modules/home` (see above), the bundles' included.
 
 ## Secrets Management
 
@@ -907,10 +982,6 @@ Run `nixverse help` to learn about its usage.
 ### Install the `nixverse` Command Line Tool
 
 The `pkgs'` argument for configurations contains a `nixverse` package. You can put it in configuration `environment.systemPackages` or home manager configuration `home.packages` to make it available on the command line.
-
-### Check Nodes
-
-`nixverse node check <name>...` runs the [tests](#defining-tests) of the packages, modules and bundles the nodes use. Building a test for another system, like NixOS VM tests from a Mac, needs a [remote builder](https://nix.dev/manual/nix/latest/advanced-topics/distributed-builds) for that system with the `nixos-test` feature.
 
 ### Deploy Multiple Nodes in Parallel
 

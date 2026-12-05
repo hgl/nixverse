@@ -143,7 +143,7 @@ We then define a common configuration for the three machine, and let `mac` overr
 }
 ```
 
-The `nodes` argument is powerful. it lets you access meta and actual configurations (using `nodes.<name>.config`) of any node or group. `nodes.current` refers to the current node. For example, from `server3`'s `configuration.nix`, you can access `server1`'s configuration via `nodes.server1.config.boot.loader.grub.enable`.
+The `nodes` argument is powerful. it lets you access meta and actual configurations (using `nodes.hosts.<name>.config`) of any node, and any group in `nodes.groups.<name>`. `nodes.current` refers to the current node. For example, from `server3`'s `configuration.nix`, you can access `server1`'s configuration via `nodes.hosts.server1.config.boot.loader.grub.enable`.
 
 You can now activate the three servers:
 
@@ -552,11 +552,12 @@ your-flake/
 │  ├─ nixos/
 │  ├─ darwin/
 │  └─ home/
+├─ services/
 ├─ bundles/
 │  └─ your-bundle-name/
 │     ├─ pkgs/
 │     ├─ modules/
-│     └─ roles/
+│     └─ services/
 ├─ private/ (replicates the structure of your-flake/)
 │  ├─ secrets.yaml
 │  ├─ nodes/
@@ -566,6 +567,7 @@ your-flake/
 │  │  └─ perSystem/
 │  ├─ pkgs/
 │  ├─ modules/
+│  ├─ services/
 │  └─ bundles/
 ├─ flake.nix
 └─ flake.lock
@@ -581,7 +583,8 @@ your-flake/
 - **outputs**: custom flake outputs; files under `flake/` define top-level outputs, and files under `perSystem/` define system-indexed outputs for the systems passed to `nixverse.lib.load`
 - **pkgs**: custom packages
 - **modules**: custom modules, with `os` shared by NixOS and Darwin and other sub-directories corresponding to specific module types
-- **bundles**: things made of packages and modules that belong together; each bundle can contain **pkgs**, **modules** and **roles**, the modules for the different parts nodes play in it, all reached through the `bundles'` argument
+- **services**: things that run on one or more nodes, each node importing the roles it plays, through the `services'` argument
+- **bundles**: things made of packages, modules and services that belong together; each bundle can contain **pkgs**, **modules** and **services**, which are with the flake's own in `pkgs'`, `modules'` and `services'`
 - **private**: git submodule for a private repo, for previously mentioned things you want to keep private
   - **secrets.yaml**: [sops](https://github.com/getsops/sops) secrets (using [sops-nix](https://github.com/Mic92/sops-nix))
 
