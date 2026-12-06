@@ -8,7 +8,8 @@
 { lib, pkgs, ... }:
 let
   sshKeys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
-  utils = ../../pkgs/nixverse/share/utils.sh;
+  # The whole directory, since utils.sh sources the files next to it.
+  utils = "${../../pkgs/nixverse/share}/utils.sh";
 in
 {
   name = "deploy-confirm";

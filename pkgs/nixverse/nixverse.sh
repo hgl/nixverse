@@ -119,7 +119,8 @@ cmd_node_install() {
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
 
-	decrypt_to_secrets_nix --flake "$flake" "$sops_config"
+	local secrets_json
+	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
 
 	local dir
 	dir=$(
@@ -137,7 +138,7 @@ let
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getNodeNames inputNames;
-  secrets = getSecrets ($(<"$secrets_nix"));
+  secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
@@ -237,7 +238,8 @@ cmd_node_build() {
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
 
-	decrypt_to_secrets_nix --flake "$flake" "$sops_config"
+	local secrets_json
+	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
 
 	local dir
 	dir=$(
@@ -255,7 +257,7 @@ let
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getNodeNames inputNames;
-  secrets = getSecrets ($(<"$secrets_nix"));
+  secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
@@ -394,7 +396,8 @@ cmd_node_deploy() {
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
 
-	decrypt_to_secrets_nix --flake "$flake" "$sops_config"
+	local secrets_json
+	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
 
 	local dir
 	dir=$(
@@ -412,7 +415,7 @@ let
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getNodeNames inputNames;
-  secrets = getSecrets ($(<"$secrets_nix"));
+  secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
@@ -584,7 +587,8 @@ cmd_node_rsync() {
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
 
-	decrypt_to_secrets_nix --flake "$flake" "$sops_config"
+	local secrets_json
+	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
 
 	local dir
 	dir=$(
@@ -602,7 +606,7 @@ let
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getNodeNames inputNames;
-  secrets = getSecrets ($(<"$secrets_nix"));
+  secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
@@ -767,24 +771,26 @@ cmd_secrets_edit() {
 
 	pushd "$flake" >/dev/null
 	if [[ -z $secrets_yaml ]]; then
-		mkdir -p build
-		cp @out@/share/nixverse/secrets-template.nix "$secrets_nix"
-		chmod a=,u=rw "$secrets_nix"
-	else
-		decrypt_to_secrets_nix "$sops_config" "$secrets_yaml"
-	fi
-	${SOPS_EDITOR:-${EDITOR:-vi}} "$secrets_nix"
-	if [[ -z $secrets_yaml ]]; then
 		if [[ -d private ]]; then
 			secrets_yaml=$flake/private/secrets.yaml
 		else
 			secrets_yaml=$flake/secrets.yaml
 		fi
-		: >"$secrets_yaml"
+		install -m u=rw,go=r @out@/share/nixverse/secrets-template.yaml "$secrets_yaml"
+		sops --config "$sops_config" --encrypt --indent 2 --in-place "$secrets_yaml"
 		if git rev-parse --is-inside-work-tree >/dev/null; then
 			git add --intent-to-add --force "$secrets_yaml"
 		fi
 	fi
+	# sops edits the file in place, so the values left untouched keep their
+	# ciphertext. It exits with 200 if nothing is changed.
+	local status=0
+	sops --config "$sops_config" --indent 2 edit "$secrets_yaml" || status=$?
+	if [[ $status != 0 && $status != 200 ]]; then
+		return "$status"
+	fi
+	local secrets_json
+	secrets_json=$(decrypt_secrets "$sops_config" "$secrets_yaml")
 
 	local dir
 	dir=$(
@@ -797,7 +803,7 @@ let
     getSecretsMakefile
     getNodesSecrets
     ;
-  secrets = getSecrets ($(<"$secrets_nix"));
+  secrets = getSecrets (builtins.fromJSON $secrets_json);
 in
 {
   "nodes.mk" = getNodesMakefile secrets.nodeNames;
@@ -811,10 +817,12 @@ EOF
 	# shellcheck disable=SC2064
 	trap_add "rm -r '$dir'" EXIT
 
+	mkdir -p "$flake/build"
 	mv "$dir/secrets.json" "$flake/build/secrets.json"
 
 	local f
 	for f in "$dir"/nodes/*/secrets.json; do
+		mkdir -p "$(dirname "build${f#"$dir"}")"
 		mv "$f" "build${f#"$dir"}"
 	done
 
@@ -827,9 +835,6 @@ EOF
 		-f @out@/share/nixverse/Makefile \
 		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
 		$targets
-
-	sops --config "$sops_config" --encrypt --output-type yaml --indent 2 \
-		--output "$secrets_yaml" "$secrets_nix"
 }
 
 cmd_help_secrets_encrypt() {

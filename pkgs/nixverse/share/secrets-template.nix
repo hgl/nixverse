@@ -1,7 +1,0 @@
-{
-  nodes = {
-    nodeName = {
-      key = "value";
-    };
-  };
-}

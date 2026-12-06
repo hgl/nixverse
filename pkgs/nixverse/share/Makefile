@@ -4,6 +4,8 @@ SHELL := bash
 .DELETE_ON_ERROR:
 
 private_dir := $(shell [[ -d private ]] && echo 'private/')
+# The optional file assigning the secrets in secrets.yaml to nodes.
+secrets_nix := $(wildcard secrets.nix private/secrets.nix)
 
 define DefineNode
   # $(1): node name
@@ -113,14 +115,14 @@ endef
 define DefineNodesSecrets
   # $(1): secrets node names
 
-  $(1:%=build/nodes/%/secrets.json) &: $(private_dir)secrets.yaml
+  $(1:%=build/nodes/%/secrets.json) &: $(private_dir)secrets.yaml $(secrets_nix)
 	. @out@/share/nixverse/utils.sh
-	build_node_secrets_json . "$$$$SOPS_CONFIG" $$< '$(1)'
+	build_node_secrets . "$$$$SOPS_CONFIG" $$< '$(1)'
 endef
 
-build/secrets.json: $(private_dir)secrets.yaml | build
+build/secrets.json: $(private_dir)secrets.yaml $(secrets_nix) | build
 	. @out@/share/nixverse/utils.sh
-	secrets_json . "$$SOPS_CONFIG" $< $@
+	build_secrets . "$$SOPS_CONFIG" $< $@
 
 build:
 	mkdir -p $@

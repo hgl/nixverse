@@ -3,26 +3,44 @@
   lib',
   inputs,
   userLib,
+  userFlakePath,
   rawNodes,
   userNodes,
 }:
-raw:
+# The decrypted content of secrets.yaml.
+data:
 let
   # The hosts and groups, by name.
   nodes = userNodes.hosts // userNodes.groups;
-  secretsAttrs = lib.toFunction raw {
-    lib = inputs.nixpkgs-unstable.lib;
-    lib' = userLib;
-    inherit inputs;
-    nodes = userNodes;
-    secrets = secretsAttrs;
-  };
+  overlayPath =
+    let
+      paths =
+        lib'.optionalPath "${userFlakePath}/secrets.nix"
+        ++ lib'.optionalPath "${userFlakePath}/private/secrets.nix";
+      n = lib.length paths;
+      path = lib.head paths;
+    in
+    assert lib.assertMsg (n <= 1) "Both ${path} and ${lib.elemAt paths 1} exist, only one is allowed";
+    if n == 0 then null else path;
+  # secrets.nix assigns secrets that secrets.yaml defines once to the nodes
+  # using them. It's merged over secrets.yaml, and gets the result as `secrets`.
+  overlay =
+    if overlayPath == null then
+      { }
+    else
+      lib.toFunction (import overlayPath) {
+        lib = inputs.nixpkgs-unstable.lib;
+        lib' = userLib;
+        inherit inputs;
+        nodes = userNodes;
+        inherit secrets;
+      };
   secrets =
     (lib.evalModules {
       modules = [
         ./modules/nixos/secrets.nix
         {
-          config = secretsAttrs;
+          config = lib.recursiveUpdate data overlay;
         }
       ];
     }).config;

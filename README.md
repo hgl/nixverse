@@ -300,24 +300,20 @@ Now we can specify the PPPOE password by running:
 $ nix run . secrets edit
 ```
 
-This will open a Nix file with your text editor. Change the content to:
+This will open a YAML file with your text editor. Change the content to:
 
-```nix
-{
-  nodes = {
-    routers = {
-      pppoePassword = "mypassword";
-    };
-  };
-}
+```yaml
+nodes:
+  routers:
+    pppoePassword: mypassword
 ```
 
 Save and exit the editor and Nixverse will:
 
+1. Encrypt each value in the file with the master age key, saved to `secrets.yaml` in the flake root. The keys stay readable.
 1. For each node eventually contains any secret, generate a SSH host key in its directory. In this case it's `router1` and `router2`.
-1. Encrypt each node's secrets with the SSH host key, saved to `secrets.yaml` in the node's directory.
-1. Import the `sops-nix` module and set `sops.defaultSopsFile = secrets.yaml`.
-1. Encrypt the Nix file with the master age key, saved to `secrets.yaml` in the flake root.
+1. Encrypt each node's secrets with the SSH host key, saved to `secrets/default.yaml` in the node's directory.
+1. Import the `sops-nix` module and set `sops.defaultSopsFile` to that file.
 
 At runtime, `sops-nix` will write the password to a file, which will be be loaded into `pppd`:
 

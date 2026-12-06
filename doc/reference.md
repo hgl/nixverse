@@ -29,6 +29,7 @@ Table of Contents
 1. [Defining Home Manager Configurations](#defining-home-manager-configurations)
 1. [Secrets Management](#secrets-management)
    1. [Sops Secrets and Cascading](#sops-secrets-and-cascading)
+   1. [Sharing a Secret between Nodes](#sharing-a-secret-between-nodes)
    1. [Encrypting and Decrypting Files](#encrypting-and-decrypting-files)
    1. [Generating Secret Files with `Makefile`](#generating-secret-files-with-makefile)
 1. [Private Configurations and Secrets](#private-configurations-and-secrets)
@@ -881,19 +882,22 @@ creation_rules:
 
 Where `<age public key>` corresponds to a private key in your `keys.txt` file (read the [sops manual](https://github.com/getsops/sops/blob/main/README.rst) on how to create the `keys.txt` file and where it lives.).
 
-Run `nixverse secrets edit`, a `secrets.yaml` file in the flake directory will be open in your text editor. This file contains all secrets for all nodes and groups. It contains an object with node and group names as the keys, each has sops secrets as values.
+Run `nixverse secrets edit`, the `secrets.yaml` file in the flake directory will be decrypted and open in your text editor. This file contains all secrets for all nodes and groups. Its `nodes` key contains an object with node and group names as the keys, each has sops secrets as values.
 
-After you save the file and exit your editor, the `secrets.yaml` file will be encrypted with your age public key, and for each listed node, these files will be created automatically in its directory:
+After you save the file and exit your editor, each value in `secrets.yaml` will be encrypted with your age public key, with the keys staying readable, and for each listed node, these files will be created automatically in its directory:
 
-- `secrets.yaml`: this file only contains the secrets nesting under the node and its ancestor groups, deeply merged and encrypted. The merging order is the same as the meta configuration. It's encrypted with the node's public ssh host key.
+- `secrets/default.yaml`: this file only contains the secrets nesting under the node and its ancestor groups, deeply merged and encrypted. The merging order is the same as the meta configuration. It's encrypted with the node's public ssh host key, so a node can't read the secrets of the others.
 - The node's public and private ed25519 ssh host key: the private key will be encrypted with your age public key, and the unencrypted private key is saved to the corrensponding node directory in the flake directory's `build` directory, which should be ignored by git. The unencrypted private key will be automatically generated from the encrypted private key if it's missing. You should commit the public key and the encrypted private key.
+
+A key starting with `_` isn't written to the nodes' files.
 
 ```yaml
 # opened secrets.yaml
-database:
-  dbPassword: mypassword
-web-server:
-  acmeDnsCredential: xxxxx
+nodes:
+  database:
+    dbPassword: mypassword
+  web-server:
+    acmeDnsCredential: xxxxx
 ```
 
 ```nix
@@ -911,7 +915,32 @@ web-server:
 }
 ```
 
-`nixverse secrets edit` also takes a yaml file path as an argument. If the file lives in a node directory, it's decrypted with node's private ssh host key, otherwise it's decrypted with your age private key.
+### Sharing a Secret between Nodes
+
+A secret used by several nodes that don't share a group can be defined once, outside `nodes` in `secrets.yaml`, where it's given to no node:
+
+```yaml
+# opened secrets.yaml
+cloudflareToken: xxxxx
+nodes:
+  database:
+    dbPassword: mypassword
+```
+
+Then assign it to the nodes using it in a `secrets.nix` file next to `secrets.yaml`. This file isn't encrypted, it should only refer to secrets, not contain them:
+
+```nix
+# secrets.nix
+{ secrets, ... }:
+{
+  nodes = {
+    web-server.acmeDnsCredential = secrets.cloudflareToken;
+    router.ddnsToken = secrets.cloudflareToken;
+  };
+}
+```
+
+`secrets.nix` is optional. It's either an attribute set, or a function returning one, taking `lib`, `lib'`, `inputs`, `nodes` and `secrets`. The attribute set is deeply merged over the content of `secrets.yaml`, and `secrets` is the merged result. The nodes' files are regenerated the next time you run `nixverse secrets edit`, or deploy, build or install the nodes.
 
 ### Encrypting and Decrypting Files
 
@@ -919,7 +948,7 @@ You can use `nixverse secrets encrypt` and `nixverse secrets decrypt` to encrypt
 
 When you use `nixverse node deploy` and `nixverse node install` to deploy/install nodes, the corresponding ssh host keys will automatically be copied to each node.
 
-If a node's directory contains the `secrets.yaml` file, the `sops-nix` module will be automatically imported, with the `sops.defaultSopsFile` configuration pointing to it.
+If a node's directory contains the `secrets/default.yaml` file, the `sops-nix` module will be automatically imported, with the `sops.defaultSopsFile` configuration pointing to it.
 
 ### Generating Secret Files with `Makefile`
 
@@ -982,7 +1011,7 @@ Notice you can still refer to a private node configuration value, package or mod
 }
 ```
 
-`secrets.yaml` files and node ssh host keys, by default will be generated in the flake directory. But if the private directory exists, they will be generated inside it instead.
+`secrets.yaml` files and node ssh host keys, by default will be generated in the flake directory. But if the private directory exists, they will be generated inside it instead. `secrets.nix` can live in either, but not both.
 
 ## The `nixverse` Command Line Tool
 

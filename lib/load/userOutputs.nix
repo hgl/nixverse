@@ -286,6 +286,7 @@ let
             lib'
             inputs
             userLib
+            userFlakePath
             rawNodes
             userNodes
             ;
