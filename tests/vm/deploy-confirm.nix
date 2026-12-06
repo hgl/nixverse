@@ -1,6 +1,6 @@
 # A remote deploy's new system must be kept when the deployer can reach the
 # node again, and switched back by the node itself when it can't, using the
-# arm_revert and confirm_deploy functions a deploy runs.
+# start_revert_timer and confirm_deploy functions a deploy runs.
 #
 # The target can switch to two systems: `good`, and `noaccess`, whose firewall
 # refuses new SSH connections while keeping open ones, so only a fresh
@@ -51,7 +51,7 @@ in
         return f"bash -c '. ${utils}; {command}'"
 
     def arm():
-        deployer.succeed(deployer_sh(f"arm_revert target \"\" {timeout}"))
+        deployer.succeed(deployer_sh(f"start_revert_timer target \"\" {timeout}"))
 
     def activate(name):
         # As nixos-rebuild does, over the deploy's own connection.

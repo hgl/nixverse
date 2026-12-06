@@ -342,7 +342,7 @@ in
           ++ (
             if confirm then
               [
-                "arm_revert ${confirmArgs}"
+                "start_revert_timer ${confirmArgs}"
                 "status=0"
                 "${rebuild} || status=$?"
                 "confirm_deploy ${confirmArgs}"
