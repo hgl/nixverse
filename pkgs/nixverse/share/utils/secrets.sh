@@ -144,9 +144,6 @@ decrypt_secrets() {
 		secrets_yaml=$(find_secrets_yaml "$flake")
 	fi
 
-	# jq quotes the JSON as a JSON string, whose escapes Nix strings share,
-	# leaving only the interpolations to escape.
 	sops --config "$sops_config" --decrypt --output-type json "$secrets_yaml" |
-		jq tojson |
-		sed 's/\${/\\${/g'
+		json_to_nix_string
 }

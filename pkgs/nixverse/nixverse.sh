@@ -1185,15 +1185,16 @@ cmd_secrets_eval() {
 		-f @out@/share/nixverse/Makefile \
 		build/secrets.json
 
-	eval_flake --impure . <<EOF
+	local secrets_json
+	secrets_json=$(json_to_nix_string <"$flake/build/secrets.json")
+
+	eval_flake . <<EOF
 let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
   lib' = flake.lib;
   inherit (flake.nixverse) inputs;
   inherit (flake.nixverse) nodes;
-  secrets = builtins.fromJSON (
-    builtins.readFile "$(realpath --no-symlinks "$flake")/build/secrets.json"
-  );
+  secrets = builtins.fromJSON $secrets_json;
 in
 $expr
 EOF

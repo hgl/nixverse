@@ -5,21 +5,24 @@ nix() {
 	command nix --extra-experimental-features 'nix-command flakes' "$@"
 }
 
+# json_to_nix_string prints the JSON on stdin as a Nix string holding it, to
+# embed in a Nix expression as the argument of builtins.fromJSON.
+json_to_nix_string() {
+	# jq quotes the JSON as a JSON string, whose escapes Nix strings share,
+	# leaving only the interpolations to escape.
+	jq tojson | sed 's/\${/\\${/g'
+}
+
 eval_flake() {
 	local args
-	args=$(getopt -o '' --long 'write,impure' -- "$@")
+	args=$(getopt -o '' --long 'write' -- "$@")
 	eval set -- "$args"
 
 	local write=''
-	local impure=''
 	while true; do
 		case $1 in
 		--write)
 			write=1
-			shift
-			;;
-		--impure)
-			impure=1
 			shift
 			;;
 		--)
@@ -45,10 +48,6 @@ eval_flake() {
 			dir+=/$(uuidgen)
 		fi
 		args+=(--write-to "$dir")
-	fi
-
-	if [[ -n $impure ]]; then
-		args+=(--impure)
 	fi
 
 	local flake=$1
