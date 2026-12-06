@@ -268,9 +268,20 @@ in
             "boot"
           else
             "switch";
+        # Activating can restart the network, and a router's address can change
+        # when it does. The connection then dies without the node closing it, so
+        # ssh would wait on it for many minutes, long past the time the node
+        # waits before switching back. Probing it lets the deploy notice within
+        # 15s and go on to confirm.
+        rebuildSshOpts =
+          sshOpts
+          ++ lib.optionals confirm [
+            "-o ServerAliveInterval=5"
+            "-o ServerAliveCountMax=3"
+          ];
         rebuild =
           {
-            nixos = "NIX_SSHOPTS=${lib.escapeShellArg sshOpts} nixos-rebuild ${rebuildAction} ${targetHost} ${buildHost} ${useSubstitutes} ${useRemoteSudo} ${common}";
+            nixos = "NIX_SSHOPTS=${lib.escapeShellArg rebuildSshOpts} nixos-rebuild ${rebuildAction} ${targetHost} ${buildHost} ${useSubstitutes} ${useRemoteSudo} ${common}";
             darwin = "sudo darwin-rebuild ${if dryRun then "build" else "switch"} ${common}";
           }
           .${node.os};
