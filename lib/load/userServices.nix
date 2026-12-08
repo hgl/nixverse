@@ -1,5 +1,5 @@
 # The services in `services` directories, the flake's and the bundles', by
-# name (see genUserPathAttrs), which configurations get as `services'`. A
+# name (see genUserPathAttrs), which configurations get as `my.services`. A
 # private service replaces the public one with the same name.
 #
 # Like lib.evalModules, and nixpkgs' nixosSystem, each is its evaluation: its
@@ -8,7 +8,7 @@
 # which evaluates it again with more modules, such as a test's settings.
 #
 # A service is a module of its own kind. Like a submodule in attrsOf, it gets
-# its name, the key it has in `services'`, as the `name` argument, and has a
+# its name, the key it has in `my.services`, as the `name` argument, and has a
 # `name` option, which defaults to it, for naming what it creates. It declares
 # its settings as options, sets them, and lists its roles in `roles`, each a
 # module (usually a file) for the nodes playing that part. It can import
@@ -16,17 +16,17 @@
 #
 # A role is imported with the service as the `service` argument:
 #
-#   service.name     the service's key in `services'`
+#   service.name     the service's key in `my.services`
 #   service.config   its configuration, as above, from the evaluation the
 #                    role comes from, extended or not
 #
 # Each role is imported under a key unique to its service and role,
-# nixverse-service:<name>:<role>, which is how `nodes.services` finds the
+# nixverse-service:<name>:<role>, which is how `my.nodes.services` finds the
 # nodes playing it, in their module graphs (see mkNodes).
 {
   lib,
-  lib',
   inputs,
+  userLib,
   genUserPathAttrs,
 }:
 let
@@ -65,7 +65,7 @@ let
             defaultText = lib.literalExpression "name";
             description = ''
               The name of the service, for naming what it creates. Its key in
-              `services'` by default.
+              `my.services` by default.
             '';
           };
           options.roles = lib.mkOption {
@@ -107,7 +107,10 @@ let
     lib.evalModules {
       class = "nixverse-service";
       specialArgs = {
-        inherit lib' inputs;
+        my = {
+          lib = userLib;
+          inherit inputs;
+        };
       };
       modules = [
         { _module.args.name = name; }

@@ -23,15 +23,13 @@
   };
   args =
     {
-      lib',
       lib,
-      inputs',
-      nodes,
+      my,
       ...
     }:
     {
-      deploy.targetHost = "${toString (lib ? concatLines)} ${lib'.bar} ${
-        toString (inputs' ? nixpkgs)
-      } ${nodes.current.name} ${nodes.current.config.nixpkgs.hostPlatform.system}";
+      deploy.targetHost = "${toString (lib ? concatLines)} ${my.lib.bar} ${
+        toString (my.inputs' ? nixpkgs)
+      } ${my.nodes.current.name} ${my.nodes.current.config.nixpkgs.hostPlatform.system}";
     };
 }

@@ -1,11 +1,11 @@
 {
   lib,
-  inputs',
+  my,
   ...
 }:
 {
   imports = [
-    inputs'.sample.modules.flakeOnlyModule
+    my.inputs'.sample.modules.flakeOnlyModule
   ];
 
   options.pkg = lib.mkOption {
@@ -27,9 +27,9 @@
     type = lib.types.str;
   };
 
-  config.pkg = inputs'.sample.packages.pkg;
-  config.flakeOnlyPkg = inputs'.sample.packages.flakeOnlyPkg;
-  config.legacyPkg = inputs'.sample.legacyPackages.legacyPkg;
-  config.hasPublicOnlyLegacyPkg = inputs'.sample.legacyPackages ? publicOnlyLegacyPkg;
-  config.hasExtraLegacyPkg = inputs'.sample.legacyPackages ? extraLegacyPkg;
+  config.pkg = my.inputs'.sample.packages.pkg;
+  config.flakeOnlyPkg = my.inputs'.sample.packages.flakeOnlyPkg;
+  config.legacyPkg = my.inputs'.sample.legacyPackages.legacyPkg;
+  config.hasPublicOnlyLegacyPkg = my.inputs'.sample.legacyPackages ? publicOnlyLegacyPkg;
+  config.hasExtraLegacyPkg = my.inputs'.sample.legacyPackages ? extraLegacyPkg;
 }

@@ -1,8 +1,8 @@
 # An instance of site with its own settings, on two machines, named after what
 # its role gets on the first.
-{ config, services', ... }:
+{ config, my, ... }:
 let
-  site = services'.site.extendModules { modules = [ { label = "custom"; } ]; };
+  site = my.services.site.extendModules { modules = [ { label = "custom"; } ]; };
 in
 {
   name = "site-${config.nodes.machine.environment.etc.site-out.text}";

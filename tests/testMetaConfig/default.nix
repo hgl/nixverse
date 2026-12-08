@@ -121,8 +121,8 @@ in
     expected = {
       targetHost = "1 baz 1 args x86_64-linux";
       pkg = "x86_64-linux";
-      # Configurations get a node's packages and libs, as outputs do.
-      userNodePackages = "true true true true";
+      # Configurations get a node's packages, lib and `my`, as outputs do.
+      userNodePackages = "true true true";
     };
   };
   update-hw-disk-config = {

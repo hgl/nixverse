@@ -129,9 +129,9 @@ We then define a common configuration for the three machine, and let `mac` overr
 
 ```nix
 # nodes/cluster/common/configuration.nix
-{ pkgs, nodes, ...}: {
-  boot.loader.grub.enable = nodes.current.os != "darwin";
-  services.openssh.enable = nodes.current.os != "darwin";
+{ pkgs, my, ... }: {
+  boot.loader.grub.enable = my.nodes.current.os != "darwin";
+  services.openssh.enable = my.nodes.current.os != "darwin";
 
   environment.systemPackages = [ pkgs.rsync ];
 }
@@ -143,7 +143,7 @@ We then define a common configuration for the three machine, and let `mac` overr
 }
 ```
 
-The `nodes` argument is powerful. it lets you access meta and actual configurations (using `nodes.hosts.<name>.config`) of any node, and any group in `nodes.groups.<name>`. `nodes.current` refers to the current node. For example, from `server3`'s `configuration.nix`, you can access `server1`'s configuration via `nodes.hosts.server1.config.boot.loader.grub.enable`.
+`my.nodes` is powerful. it lets you access meta and actual configurations (using `my.nodes.hosts.<name>.config`) of any node, and any group in `my.nodes.groups.<name>`. `my.nodes.current` refers to the current node. For example, from `server3`'s `configuration.nix`, you can access `server1`'s configuration via `my.nodes.hosts.server1.config.boot.loader.grub.enable`.
 
 You can now activate the three servers:
 
@@ -402,23 +402,23 @@ There is one final improvement we can make. On servers, we want the shell prompt
 
 In this case a Home Manager module is created, you can easily create other types of modules at `modules/nixos`, `modules/darwin`, etc.
 
-We could import this module directly using a relative path, but that quickly becomes painful. Instead, we’ll use the `modules'` argument that Nixverse provides to modules:
+We could import this module directly using a relative path, but that quickly becomes painful. Instead, we’ll use `my.modules`, which Nixverse provides to modules:
 
 ```diff
 # nodes/servers/common/users/root/home.nix
 {
   osConfig,
-+ modules',
++ my,
   ...
 }:
 {
-+ imports = [ modules'.fish ];
++ imports = [ my.modules.fish ];
   programs.helix = ...
   ...
 }
 ```
 
-Inside a Home Manager module, `modules'` contains all modules under `modules/home`. The same applies to `modules/nixos`, `modules/darwin`, etc.
+Inside a Home Manager module, `my.modules` contains all modules under `modules/home`. The same applies to `modules/nixos`, `modules/darwin`, etc.
 
 We finally have a configuration we are happy with for all four nodes. But what if the machines are brand new and don’t have NixOS installed yet? How do you deploy to a machine that isn’t already running NixOS?
 
@@ -579,8 +579,8 @@ your-flake/
 - **outputs**: custom flake outputs; files under `flake/` define top-level outputs, and files under `perSystem/` define system-indexed outputs for the systems passed to `nixverse.lib.load`
 - **pkgs**: custom packages
 - **modules**: custom modules, with `os` shared by NixOS and Darwin and other sub-directories corresponding to specific module types
-- **services**: things that run on one or more nodes, each node importing the roles it plays, through the `services'` argument
-- **bundles**: things made of packages, modules and services that belong together; each bundle can contain **pkgs**, **modules** and **services**, which are with the flake's own in `pkgs'`, `modules'` and `services'`
+- **services**: things that run on one or more nodes, each node importing the roles it plays, through `my.services`
+- **bundles**: things made of packages, modules and services that belong together; each bundle can contain **pkgs**, **modules** and **services**, which are with the flake's own in `my.pkgs`, `my.modules` and `my.services`
 - **private**: git submodule for a private repo, for previously mentioned things you want to keep private
   - **secrets.yaml**: [sops](https://github.com/getsops/sops) secrets (using [sops-nix](https://github.com/Mic92/sops-nix))
 

@@ -12,17 +12,39 @@
 }:
 let
   hostName = rawNode.name;
-  # What the host's configurations get as `nodes`, with the host itself as
-  # `current`.
+  # The nodes, with the host itself as `current`.
   nodes = getUserNodes { current = hostName; };
+  # What the host's meta configuration gets as `my`.
+  metaMy = {
+    lib = userLib;
+    inherit inputs';
+    inherit nodes;
+  };
+  # What the host's configurations get as `my`.
+  #
+  # The packages are built with the configuration's nixpkgs, which only the
+  # configuration itself knows. Importing a module or a role doesn't need them,
+  # so they can still come with the arguments imports are resolved with.
+  my =
+    metaMy
+    // {
+      modules = getUserModules os;
+      services = userServices;
+      pkgs = getUserPkgs {
+        inherit inputs';
+        inherit (configuration) pkgs;
+      };
+    }
+    // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
+      privatePath = "${userFlakePath}/private";
+    };
   inherit (metaConfig) os channel system;
   metaConfig =
     let
       inherit
         (lib.evalModules {
           specialArgs = {
-            lib' = userLib;
-            inherit inputs' nodes;
+            my = metaMy;
           };
           modules = [
             ./modules/nixos/assertions.nix
@@ -43,9 +65,7 @@ let
               // lib.toFunction def.value {
                 inherit (args)
                   lib
-                  lib'
-                  inputs'
-                  nodes
+                  my
                   ;
               }
             )
@@ -77,13 +97,9 @@ let
     {
       lib,
       pkgs,
-      nodes,
       ...
     }:
     {
-      _module.args = {
-        inherit pkgs';
-      };
       # Not using lib.mkDefault because
       # 1. it's explicitly set by user
       # 2. hardware-configuration.nix already uses lib.mkDefault and can
@@ -94,14 +110,7 @@ let
     };
   configuration = mkConfiguration {
     specialArgs = {
-      lib' = userLib;
-      inherit inputs';
-      modules' = getUserModules os;
-      services' = userServices;
-      inherit nodes;
-    }
-    // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
-      privatePath = "${userFlakePath}/private";
+      inherit my;
     };
     modules = [
       baseModule
@@ -141,15 +150,14 @@ let
         "Missing the flake input home-manager-${channel}${
           lib.optionalString (channel != "unstable") "-${os}"
         }, required by host ${hostName}";
-      (
-        { pkgs', ... }:
-        {
-          imports = [ inputs'.home-manager.modules.home-manager ];
-          home-manager = {
-            useGlobalPkgs = lib.mkDefault true;
-            useUserPackages = lib.mkDefault true;
-            extraSpecialArgs = {
-              lib' = userLib;
+      {
+        imports = [ inputs'.home-manager.modules.home-manager ];
+        home-manager = {
+          useGlobalPkgs = lib.mkDefault true;
+          useUserPackages = lib.mkDefault true;
+          extraSpecialArgs = {
+            my = {
+              inherit (my) lib pkgs nodes;
               inputs' = getUserInputs {
                 inherit
                   system
@@ -158,29 +166,18 @@ let
                   ;
                 moduleType = "home";
               };
-              modules' = getUserModules "home";
-              inherit nodes;
+              modules = getUserModules "home";
             };
-            users = lib.mapAttrs' (
-              key: paths:
-              lib.nameValuePair metaConfig.users.${key}.name {
-                imports = paths;
-                _module.args = {
-                  inherit pkgs';
-                };
-              }
-            ) enabledHomeFiles;
           };
-        }
-      )
+          users = lib.mapAttrs' (
+            key: paths:
+            lib.nameValuePair metaConfig.users.${key}.name {
+              imports = paths;
+            }
+          ) enabledHomeFiles;
+        };
+      }
     );
-  };
-  # The packages are built with the configuration's nixpkgs, which only the
-  # configuration itself knows. Importing a module or a role doesn't need them,
-  # so they can still come with the arguments imports are resolved with.
-  pkgs' = getUserPkgs {
-    inherit inputs';
-    inherit (configuration) pkgs;
   };
   configurationPaths =
     let
@@ -274,10 +271,9 @@ lib.removeAttrs rawNode [
     configuration
     diskConfigPaths
     sshHostKeyPath
-    pkgs'
+    my
     ;
   inherit (configuration) config pkgs graph;
   lib = configuration.pkgs.lib;
-  lib' = userLib;
   dir = lib.removePrefix "${userFlakePath}/" rawNode.path;
 }

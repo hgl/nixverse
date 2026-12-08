@@ -1,4 +1,4 @@
-{ pkgs', ... }:
+{ my, ... }:
 {
-  environment.systemPackages = [ pkgs'.same ];
+  environment.systemPackages = [ my.pkgs.same ];
 }

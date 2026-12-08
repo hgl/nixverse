@@ -1,15 +1,14 @@
 {
   lib,
-  outputs',
+  my,
   pkgs,
-  pkgs',
   ...
 }:
 {
   bar = pkgs ? gawk;
-  perSystemPkgs' = outputs'.packages.foo;
+  perSystemPkgs' = my.outputs'.packages.foo;
   perSystemDevShellPackages' = lib.sort builtins.lessThan (
-    map (package: package.pname or package.name) outputs'.devShellPackages
+    map (package: package.pname or package.name) my.outputs'.devShellPackages
   );
-  perSystemArgPkgs' = pkgs'.foo;
+  perSystemArgPkgs' = my.pkgs.foo;
 }

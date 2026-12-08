@@ -651,10 +651,10 @@ Usage: nixverse eval [<option>...] <nix expression>
 
 Evaluate a Nix expression, with these variables available:
   lib           nixpkgs lib
-  lib'          your custom lib
-  inputs        flake inputs
-  nodes         the nodes, like configurations get them: nodes.hosts.<name>,
-                nodes.groups.<name>, nodes.services and nodes.modules
+  my.lib        your custom lib
+  my.inputs     flake inputs
+  my.nodes      the nodes, like configurations get them: my.nodes.hosts.<name>,
+                my.nodes.groups.<name>, my.nodes.services and my.nodes.modules
 
 Options:
   -h, --help    show this help
@@ -696,9 +696,10 @@ cmd_eval() {
 	eval_flake "$flake" <<EOF
 let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
-  lib' = flake.lib;
-  inherit (flake.nixverse) inputs;
-  inherit (flake.nixverse) nodes;
+  my = {
+    inherit (flake) lib;
+    inherit (flake.nixverse) inputs nodes;
+  };
 in
 $expr
 EOF
@@ -1131,11 +1132,11 @@ Usage: nixverse secrets eval [<option>...] <nix expression>
 
 Evaluate a Nix expression, with these variables available:
   lib           nixpkgs lib
-  lib'          your custom lib
-  inputs        flake inputs
-  nodes         the nodes, like configurations get them: nodes.hosts.<name>,
-                nodes.groups.<name>, nodes.services and nodes.modules
-  secrets       all secrets
+  my.lib        your custom lib
+  my.inputs     flake inputs
+  my.nodes      the nodes, like configurations get them: my.nodes.hosts.<name>,
+                my.nodes.groups.<name>, my.nodes.services and my.nodes.modules
+  my.secrets    all secrets
 
 Options:
   -h, --help    show this help
@@ -1191,10 +1192,11 @@ cmd_secrets_eval() {
 	eval_flake . <<EOF
 let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
-  lib' = flake.lib;
-  inherit (flake.nixverse) inputs;
-  inherit (flake.nixverse) nodes;
-  secrets = builtins.fromJSON $secrets_json;
+  my = {
+    inherit (flake) lib;
+    inherit (flake.nixverse) inputs nodes;
+    secrets = builtins.fromJSON $secrets_json;
+  };
 in
 $expr
 EOF

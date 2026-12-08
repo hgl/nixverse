@@ -1,7 +1,7 @@
 # A role on a machine of a NixOS test.
-{ services', ... }:
+{ my, ... }:
 {
   name = "pair";
-  nodes.machine.imports = [ services'.pair.config.roles.held ];
+  nodes.machine.imports = [ my.services.pair.config.roles.held ];
   testScript = "";
 }

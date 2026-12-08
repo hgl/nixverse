@@ -1,7 +1,8 @@
-# What configurations, outputs, secrets and `nixverse eval` get as `nodes`
+# What configurations, outputs, secrets and `nixverse eval` get as `my.nodes`
 # (see mkNodes): the hosts and the groups, and which hosts play each role and
 # import each module. Given the name of a host as `current`, they also have
-# that host as `nodes.current`, which is what the host's configurations get.
+# that host as `my.nodes.current`, which is what the host's configurations
+# get.
 {
   lib,
   lib',

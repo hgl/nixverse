@@ -1,6 +1,6 @@
-{ inputs, ... }:
+{ my, ... }:
 {
   x86_64-linux = [
-    inputs.nixpkgs-unstable.legacyPackages.x86_64-linux.gawk
+    my.inputs.nixpkgs-unstable.legacyPackages.x86_64-linux.gawk
   ];
 }

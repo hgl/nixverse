@@ -2,12 +2,12 @@
 # this role, the host's name, and a file of the host's.
 {
   lib,
-  nodes,
+  my,
   service,
   ...
 }:
 {
   environment.etc.site-out.text = "${service.config.label}.${
-    lib.concatStringsSep "+" (lib.attrNames nodes.services.${service.name}.roles.web.hosts)
-  }.${nodes.current.name}.${lib.trim (builtins.readFile "${nodes.current.path}/tag")}";
+    lib.concatStringsSep "+" (lib.attrNames my.nodes.services.${service.name}.roles.web.hosts)
+  }.${my.nodes.current.name}.${lib.trim (builtins.readFile "${my.nodes.current.path}/tag")}";
 }

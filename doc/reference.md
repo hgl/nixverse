@@ -12,12 +12,13 @@ Table of Contents
    1. [Entrypoint](#entrypoint)
 1. [Defining Nodes](#defining-nodes)
    1. [Node Meta Configuration](#node-meta-configuration)
-   1. [The `nodes` Argument](#the-nodes-argument)
+   1. [The `my` Argument](#the-my-argument)
+   1. [`my.nodes`](#mynodes)
    1. [Special Node Meta Configuration Values](#special-node-meta-configuration-values)
-   1. [`channel` and the `inputs` Argument](#channel-and-the-inputs-argument)
+   1. [`channel` and `my.inputs'`](#channel-and-myinputs)
    1. [Flake Inputs Naming Rules](#flake-inputs-naming-rules)
    1. [The `pkgs-unstable` Argument](#the-pkgs-unstable-argument)
-   1. [The `lib` and `lib'` Arguments](#the-lib-and-lib-arguments)
+   1. [The `lib` Argument and `my.lib`](#the-lib-argument-and-mylib)
    1. [Auto-imported Node Files](#auto-imported-node-files)
 1. [Defining Groups](#defining-groups)
    1. [Group Meta Configuration](#group-meta-configuration)
@@ -114,46 +115,68 @@ For more on configuration options, consult the [NixOS configuration options](htt
 
 A node's meta configuration is an attribute set or a function that returns an attribute set.
 
-### The `nodes` Argument
+### The `my` Argument
 
-A node's meta configuration can be accessed in both `node.nix` and its configuration files from the `nodes` argument:
+Everything Nixverse provides from your flake comes in one argument, `my`, in every file Nixverse loads. What it has depends on the file:
+
+| Attribute         | Description                                                                                      | Available to                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `my.lib`          | The [custom lib](#defining-custom-lib-functions).                                                | Everything                                                                                |
+| `my.inputs'`      | The flake inputs, adapted (see [`channel` and `my.inputs'`](#channel-and-myinputs)).             | Meta configurations, configurations, home manager configurations, packages, per-system outputs, tests |
+| `my.inputs`       | The flake inputs, as they are in `flake.nix`.                                                    | Lib files, services, `secrets.nix`, flake outputs                                         |
+| `my.nodes`        | The nodes and groups (see [`my.nodes`](#mynodes)).                                               | Meta configurations, configurations, home manager configurations, `secrets.nix`, outputs  |
+| `my.pkgs`         | The [custom packages](#defining-custom-packages).                                                | Configurations, home manager configurations, packages, per-system outputs, tests          |
+| `my.modules`      | The [custom modules](#defining-custom-modules).                                                  | Configurations, home manager configurations, tests                                        |
+| `my.services`     | The [services](#defining-services).                                                              | Configurations, tests                                                                     |
+| `my.privatePath`  | The path of the [private directory](#private-configurations-and-secrets), if there is one.       | Configurations, tests                                                                     |
+| `my.outputs'`     | The flake's outputs, with those of the system.                                                   | Per-system outputs                                                                        |
+| `my.outputs`      | The flake's outputs.                                                                             | Flake outputs                                                                             |
+| `my.secrets`      | The secrets (see [Sharing a Secret between Nodes](#sharing-a-secret-between-nodes)).             | `secrets.nix`                                                                             |
+
+The prime tells the adapted from the plain. `my.inputs'` is filtered and renamed for the node, with the packages of its system, in meta configurations, configurations, home manager configurations, packages and tests, and has the flake's inputs with the packages of the system in per-system outputs. `my.inputs` has them as they are in `flake.nix`. Likewise, `my.outputs'` has the outputs of the system where `my.outputs` has them all.
+
+In a configuration, `my.pkgs` is built with the configuration's own nixpkgs, so its `imports` must not depend on `my.pkgs`, or evaluation fails with infinite recursion.
+
+### `my.nodes`
+
+A node's meta configuration can be accessed in both `node.nix` and its configuration files from `my.nodes`:
 
 ```nix
 # nodes/hgl/node.nix
-{ nodes }: {
+{ my }: {
   os = "nixos";
   channel = "unstable";
   dhcpRange = {
     start = 100;
-    end = nodes.current.dhcpRange.start + 150;
+    end = my.nodes.current.dhcpRange.start + 150;
   };
 }
 ```
 
 ```nix
 # nodes/hgl/configuration.nix
-{ nodes, ... }: {
+{ my, ... }: {
   services.dnsmasq.settings =
-    let inhert (nodes.current.dhcpRange) start end; in
+    let inhert (my.nodes.current.dhcpRange) start end; in
     {
       dhcp-range = "192.168.1.${start},192.168.1.${end}"
     };
 }
 ```
 
-`nodes` has:
+`my.nodes` has:
 
 | Attribute                                  | Description                                                                 |
 | ------------------------------------------ | --------------------------------------------------------------------------- |
-| `nodes.current`                            | The current node.                                                           |
-| `nodes.hosts.<name>`                       | Each node, like `nodes.hosts.hgl`.                                          |
-| `nodes.groups.<name>`                      | Each [group](#defining-groups).                                             |
-| `nodes.services.<name>.roles.<role>.hosts` | The nodes playing a role of a [service](#defining-services), by name.        |
-| `nodes.modules.<name>.hosts`               | The nodes importing a [custom module](#defining-custom-modules), by name.    |
+| `my.nodes.current`                            | The current node.                                                           |
+| `my.nodes.hosts.<name>`                       | Each node, like `my.nodes.hosts.hgl`.                                          |
+| `my.nodes.groups.<name>`                      | Each [group](#defining-groups).                                             |
+| `my.nodes.services.<name>.roles.<role>.hosts` | The nodes playing a role of a [service](#defining-services), by name.        |
+| `my.nodes.modules.<name>.hosts`               | The nodes importing a [custom module](#defining-custom-modules), by name.    |
 
-Which nodes play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `nodes.services` or `nodes.modules`, or evaluation fails with infinite recursion.
+Which nodes play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodes.services` or `my.nodes.modules`, or evaluation fails with infinite recursion.
 
-Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `nodes.hosts.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
+Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `my.nodes.hosts.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
 
 ### Special Node Meta Configuration Values
 
@@ -226,9 +249,9 @@ Optional
   - **Default**: `config.deploy.sshOpts`
   - **Example**: `[ "StrictHostKeyChecking=no" ]`
 
-### `channel` and the `inputs` Argument
+### `channel` and `my.inputs'`
 
-The `channel` meta configuration determines which flake inputs are available to a node, via the `inputs` argument:
+The `channel` meta configuration determines which flake inputs are available to a node, as `my.inputs'`:
 
 ```nix
 # flake.nix
@@ -255,15 +278,15 @@ The `channel` meta configuration determines which flake inputs are available to 
 
 ```nix
 # nodes/linux-server/node.nix
-{ inputs }: {
+{ my }: {
   os = "nixos";
   channel = "stable";
-  vlanIds = inputs.nixpkgs-unstable.lib.range 2 10
+  vlanIds = my.inputs'.nixpkgs-unstable.lib.range 2 10
 }
 # nodes/linux-server/configuration.nix
-{ inputs, ... }: {
+{ my, ... }: {
   # uses nixvim-stable-nixos
-  imports = [ inputs.nixvim.nixosModules.nixvim ]
+  imports = [ my.inputs'.nixvim.modules.nixvim ]
 }
 ```
 
@@ -274,9 +297,9 @@ The `channel` meta configuration determines which flake inputs are available to 
   channel = "unstable";
 }
 # nodes/linux-desktop/configuration.nix
-{ inputs, ... }: {
+{ my, ... }: {
   # uses nixvim-unstable
-  imports = [ inputs.nixvim.nixosModules.nixvim ]
+  imports = [ my.inputs'.nixvim.modules.nixvim ]
 }
 ```
 
@@ -287,9 +310,9 @@ The `channel` meta configuration determines which flake inputs are available to 
   channel = "stable";
 }
 # nodes/mac/configuration.nix
-{ inputs, ... }: {
+{ my, ... }: {
   # uses nixvim-stable-darwin
-  imports = [ inputs.nixvim.nixDarwinModules.nixvim ]
+  imports = [ my.inputs'.nixvim.modules.nixvim ]
 }
 ```
 
@@ -300,16 +323,16 @@ Flake inputs are filtered and renamed for each node. The following rules apply:
 1. An input's name is of the pattern `<project>[-<channel>][-<os>]`.
 1. `<os>` must be dropped when `<channel>` is `any`, and is other optional. When it exists, it's either `nixos` or `darwin`.
 1. `<channel>` can be any value.
-1. An input is only available to a node, as `inputs.<project>`, if (both must be satisfied)
+1. An input is only available to a node, as `my.inputs'.<project>`, if (both must be satisfied)
    1. its `<channel>` is `any` or is the same as the node's meta configuration `channel`
    1. its `<os>` is omitted or is the same as the node's meta configuration `os`.
-1. If an input `<project>-unstable` exists, and a node's meta configuration `channel` is not `"unstable"`, it's avaliable to the node as `inputs.<project>-unstable`. This allows a stable node to also use unstable packages for example.
+1. If an input `<project>-unstable` exists, and a node's meta configuration `channel` is not `"unstable"`, it's avaliable to the node as `my.inputs'.<project>-unstable`. This allows a stable node to also use unstable packages for example.
 1. If both `<channel>` are `<os>` omitted (make sure `<project>` doesn't accidentally apply the previous rules), the input is not available to any nodes, and is only usable in `flake.nix`. This should generally be avoided and is only useful for the `nixverse` input.
 
 Examples:
 
-| Flake Input            | node's `os` | node's `channel` | name in `inputs` |
-| ---------------------- | ----------- | ---------------- | ---------------- |
+| Flake Input            | node's `os` | node's `channel` | name in `my.inputs'` |
+| ---------------------- | ----------- | ---------------- | -------------------- |
 | nixvim-unstable        | `"darwin"`  | `"unstable"`     | nixvim           |
 | nixvim-unstable        | `"nixos"`   | `"foo"`          | nixvim-unstable  |
 | nixvim-unstable-darwin | `"nixos"`   | `"unstable"`     | _not available_  |
@@ -323,11 +346,11 @@ Examples:
 
 As a shortcut, if an input named `nixpkgs-unstable` or `nixpkgs-unstable-<os>` exists, and a node's `channel` is not `"unstable"`, it's configuration files are provided with a `pkgs-unstable` argument, which contains packages from nixpkgs' unstable channel.
 
-### The `lib` and `lib'` Arguments
+### The `lib` Argument and `my.lib`
 
 `node.nix` also has access to a `lib` argument, which the same as the one in its configuration files: the `lib` attribute from the corresponding `nixpkgs` input.
 
-In addition, it also has access to a `lib'` argument, which is explained in [Defining Custom lib Functions](#defining-custom-lib-functions).
+In addition, it also has access to `my.lib`, which is explained in [Defining Custom lib Functions](#defining-custom-lib-functions).
 
 ### Auto-imported Node Files
 
@@ -348,11 +371,11 @@ A group does not directly define an entry in the flake output `nixosConfiguratio
     channel = "stable";
     domain = "example.com"
   };
-  web-server1 = { nodes }: {
-    fqdn = "${nodes.current.name}.${nodes.current.domain}"
+  web-server1 = { my }: {
+    fqdn = "${my.nodes.current.name}.${my.nodes.current.domain}"
   };
-  web-server2 = { nodes }: {
-    fqdn = "${nodes.current.name}.${nodes.current.domain}"
+  web-server2 = { my }: {
+    fqdn = "${my.nodes.current.name}.${my.nodes.current.domain}"
   };
 }
 ```
@@ -386,20 +409,20 @@ A `group.nix` file must contain an attribute set where
 The `common` meta configuration accepts two arguments:
 
 - `common`: the `common` meta configuration itself.
-- `nodes`: meta configurations from all nodes/groups.
+- `my`: see [The `my` Argument](#the-my-argument), with meta configurations from all nodes/groups in `my.nodes`.
 
-All other meta configurations accepts the `nodes` arguments.
+All other meta configurations accepts the `my` argument.
 
 With these arguments, the previous example can actually be simplified:
 
 ```nix
 # nodes/web-servers/group.nix
 {
-  common = { common, nodes }: {
+  common = { common, my }: {
     os = "nixos";
     channel = "stable";
     domain = "example.com";
-    fqdn = "${nodes.current.name}.${common.domain}";
+    fqdn = "${my.nodes.current.name}.${common.domain}";
   };
   web-server1 = {};
   web-server2 = {};
@@ -428,8 +451,8 @@ For each key that is not `"common"`, if a node or group is already defined by a 
 
 ```nix
 # nodes/servers-a/server/configuration.nix
-{ nodes, ... }: {
-  # nodes.current.x equals to "b"
+{ my, ... }: {
+  # my.nodes.current.x equals to "b"
 }
 ```
 
@@ -468,8 +491,8 @@ Where `<` means "whose corresponding meta configuration gets overridden by".
 
 ```nix
 # nodes/web-server1/configuration.nix
-{ nodes, ... }: {
-  # nodes.current.x equals to "self"
+{ my, ... }: {
+  # my.nodes.current.x equals to "self"
 }
 ```
 
@@ -518,13 +541,13 @@ The previous example configuration for web servers can be simplified as:
 
 ## Defining Custom Lib Functions
 
-The custom lib, available to configuration files from the `lib'` argument, is defined at `lib/default.nix` or `lib.nix`.
+The custom lib, available as `my.lib`, is defined at `lib/default.nix` or `lib.nix`.
 
 If the file evaluates to a function, the following arguments are available:
 
 - `lib`: lib from the `nixpkgs-unstable`' flake input.
-- `lib'`: the custom lib itself.
-- `inputs`: your flake inputs. Notice unlike the `inputs` argument offers to modules, the flake inputs are not renamed.
+- `my.lib`: the custom lib itself.
+- `my.inputs`: your flake inputs. Notice unlike the `my.inputs'` offered to modules, the flake inputs are not renamed.
 
 Examples:
 
@@ -537,21 +560,21 @@ Examples:
 
 ```nix
 # nodes/hgl/configuration.nix
-{ lib', ... }: {
-  # lib'.plusOne 1 equals 2 here
+{ my, ... }: {
+  # my.lib.plusOne 1 equals 2 here
 }
 ```
 
 ## Defining Custom Packages
 
-Custom packages, available to configuration files from the `pkgs'` argument, are defined in the `pkgs/<name>.nix` or `pkgs/<name>/default.nix` file. Each file should be a function that returns a nix derivation.
+Custom packages, available to configuration files as `my.pkgs`, are defined in the `pkgs/<name>.nix` or `pkgs/<name>/default.nix` file. Each file should be a function that returns a nix derivation.
 
 Packages that belong together with modules can live in a [bundle](#defining-bundles) instead.
 
 You can specify the dependent package names as the function's arguments, plus:
 
-- `pkgs-unstable`: exists only if the node accessing the `pkgs'` argument uses a channel not equal to `"unstable"` and a `nixpkgs-unstable` input exists. It provides unstable nixpkgs packages.
-- `pkgs'`: contains custom packages.
+- `pkgs-unstable`: exists only if the node accessing `my.pkgs` uses a channel not equal to `"unstable"` and a `nixpkgs-unstable` input exists. It provides unstable nixpkgs packages.
+- `my`: with the custom packages in `my.pkgs`, and `my.lib` and `my.inputs'`.
 - [Nixverse's packages](../pkgs)
 
 ```nix
@@ -566,8 +589,8 @@ writeShellScriptBin "greet" ''
 
 ```nix
 # nodes/hgl/configuration.nix
-{ pkgs', ... }: {
-  environment.systemPackages = [ pkgs'.greet ];
+{ my, ... }: {
+  environment.systemPackages = [ my.pkgs.greet ];
   # "greet" command will be available in your $PATH
 }
 ```
@@ -606,9 +629,9 @@ This exposes the foo and bar packages through the `packages` output, with their 
 
 ## Defining Custom Modules
 
-Custom modules, available to configuration files from the `modules'` argument, are defined in the `modules/<type>/<name>.nix` or `modules/<type>/<name>/default.nix` file, where `<type>` is one of `"os"`, `"nixos"`, `"darwin"`. Modules under `modules/os` are made available to both NixOS and Darwin nodes. Modules under `modules/nixos` or `modules/darwin` are made available to a node if the node's `os` meta configuration equals their `<type>`, and override a `modules/os` module with the same name.
+Custom modules, available to configuration files as `my.modules`, are defined in the `modules/<type>/<name>.nix` or `modules/<type>/<name>/default.nix` file, where `<type>` is one of `"os"`, `"nixos"`, `"darwin"`. Modules under `modules/os` are made available to both NixOS and Darwin nodes. Modules under `modules/nixos` or `modules/darwin` are made available to a node if the node's `os` meta configuration equals their `<type>`, and override a `modules/os` module with the same name.
 
-Custom home manager modules, available to home configuration files (explained later) from the `modules'` argument, are defined in the `modules/home/<name>.nix` or `modules/home/<name>/default.nix` file.
+Custom home manager modules, available to home configuration files (explained later) as `my.modules`, are defined in the `modules/home/<name>.nix` or `modules/home/<name>/default.nix` file.
 
 Modules that belong together with packages, or that set up several nodes to work together, can live in a [bundle](#defining-bundles) instead.
 
@@ -626,8 +649,8 @@ Modules that belong together with packages, or that set up several nodes to work
 
 ```nix
 # nodes/hgl/configuration.nix
-{ modules', ... }: {
-  imports = [ modules'.my-nixvim ];
+{ my, ... }: {
+  imports = [ my.modules.my-nixvim ];
 }
 ```
 
@@ -637,22 +660,22 @@ A bundle keeps everything that makes up one thing in one directory, `bundles/<bu
 
 | In `bundles/<bundle>`     | Available as            |
 | ------------------------- | ----------------------- |
-| `pkgs/<name>`             | `pkgs'.<name>`          |
-| `modules/<type>/<name>`   | `modules'.<name>`       |
-| `services/<name>`         | `services'.<name>`      |
+| `pkgs/<name>`             | `my.pkgs.<name>`          |
+| `modules/<type>/<name>`   | `my.modules.<name>`       |
+| `services/<name>`         | `my.services.<name>`      |
 
 Each is a `.nix` file or a directory with a `default.nix`, and packages, modules and services work like [custom packages](#defining-custom-packages), [custom modules](#defining-custom-modules) and [services](#defining-services), including what `<type>` can be. The flake and its bundles share one namespace: a name in two of them, like `pkgs/foo` and `bundles/<bundle>/pkgs/foo`, is an error. The `private` directory isn't another place: `private/bundles/<bundle>/pkgs/foo` replaces `bundles/<bundle>/pkgs/foo`, as for the flake's own.
 
 ## Defining Services
 
-A service is something that runs on one or more nodes, each playing one of its roles, such as a website with a web server and a database. It's defined in `services/<name>.nix` or `services/<name>/default.nix`, or in a [bundle](#defining-bundles), and nodes get it from the `services'` argument, its configuration, roles included, in `services'.<name>.config`. A private service replaces the public one with the same name, and can import it to build on it.
+A service is something that runs on one or more nodes, each playing one of its roles, such as a website with a web server and a database. It's defined in `services/<name>.nix` or `services/<name>/default.nix`, or in a [bundle](#defining-bundles), and nodes get it from `my.services`, its configuration, roles included, in `my.services.<name>.config`. A private service replaces the public one with the same name, and can import it to build on it.
 
 ```nix
 # nodes/server0/configuration.nix
-{ services', ... }: {
+{ my, ... }: {
   imports = [
-    services'.blog.config.roles.app
-    services'.blog.config.roles.db
+    my.services.blog.config.roles.app
+    my.services.blog.config.roles.db
   ];
 }
 ```
@@ -694,7 +717,7 @@ A service is only evaluated when a node imports one of its roles, so a service t
 
 The options of a service are its own and don't exist in NixOS. Besides its settings, a service only has `roles.<role>`, a module for the nodes playing that role, usually a file, and `name`.
 
-Like a submodule in `attrsOf`, such as `users.users.<name>`, a service gets its key in `services'`, its file's name, as the `name` argument, and its `name` option defaults to it. The key is the service's identity: it's how nodes import it and how `nodes.services` refers to it. The option is for naming what the service creates, and a service can set it, for example to keep the names of what already exists:
+Like a submodule in `attrsOf`, such as `users.users.<name>`, a service gets its key in `my.services`, its file's name, as the `name` argument, and its `name` option defaults to it. The key is the service's identity: it's how nodes import it and how `my.nodes.services` refers to it. The option is for naming what the service creates, and a service can set it, for example to keep the names of what already exists:
 
 ```nix
 # services/wordpress-blog/default.nix
@@ -705,10 +728,10 @@ Like a submodule in `attrsOf`, such as `users.users.<name>`, a service gets its 
 }
 ```
 
-Like a NixOS system from `nixosSystem`, `services'.<name>` is the service's evaluation: its configuration in `config`, its `options`, and `extendModules`, which evaluates it again with more modules and gives a new evaluation, leaving the original as it is. Its roles get the settings of the evaluation they come from:
+Like a NixOS system from `nixosSystem`, `my.services.<name>` is the service's evaluation: its configuration in `config`, its `options`, and `extendModules`, which evaluates it again with more modules and gives a new evaluation, leaving the original as it is. Its roles get the settings of the evaluation they come from:
 
 ```nix
-(services'.blog.extendModules {
+(my.services.blog.extendModules {
   modules = [ { domains = lib.mkForce [ "blog.test" ]; } ];
 }).config.roles.app
 ```
@@ -719,16 +742,16 @@ A role is a module for a node, with the service as the `service` argument:
 
 | Attribute                | Description                                                       |
 | ------------------------ | ----------------------------------------------------------------- |
-| `service.name`           | The service's key in `services'`, as in `nodes.services.<name>`.  |
-| `service.config`         | Its configuration: its settings, such as `service.config.domains`, and its roles' modules in `roles`. It's also what nodes get as `services'.<name>.config`. |
+| `service.name`           | The service's key in `my.services`, as in `my.nodes.services.<name>`.  |
+| `service.config`         | Its configuration: its settings, such as `service.config.domains`, and its roles' modules in `roles`. It's also what nodes get as `my.services.<name>.config`. |
 
-The nodes playing each role are in `nodes.services.<name>.roles.<role>.hosts`, like every node's (see [The `nodes` Argument](#the-nodes-argument)):
+The nodes playing each role are in `my.nodes.services.<name>.roles.<role>.hosts`, like every node's (see [`my.nodes`](#mynodes)):
 
 ```nix
 # services/wordpress/app.nix
-{ lib, nodes, service, ... }:
+{ lib, my, service, ... }:
 let
-  dbIsLocal = nodes.services.${service.name}.roles.db.hosts ? ${nodes.current.name};
+  dbIsLocal = my.nodes.services.${service.name}.roles.db.hosts ? ${my.nodes.current.name};
 in
 {
   services.phpfpm.pools."wordpress-${service.config.name}".user = service.config.user;
@@ -738,7 +761,7 @@ in
 
 Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `service.config.name` so that they don't collide.
 
-Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `nodes.services` finds the nodes playing it, so a role's `imports` must not depend on `nodes.services`. Only the role file itself gets the `service` argument, not the files it imports.
+Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `my.nodes.services` finds the nodes playing it, so a role's `imports` must not depend on `my.nodes.services`. Only the role file itself gets the `service` argument, not the files it imports.
 
 ## Defining Tests
 
@@ -764,9 +787,9 @@ A test is one of two kinds, the same as in nixpkgs:
 
 Both get these arguments besides nixpkgs' own:
 
-- `pkgs'`, `lib'`, `inputs'`, `modules'` and `services'`: as in a node's configuration on the system
+- `my`, with `my.pkgs`, `my.lib`, `my.inputs'`, `my.modules`, `my.services` and `my.privatePath`: as in a node's configuration on the system
 
-The machines of a NixOS VM test get `pkgs'`, `lib'`, `inputs'`, `modules'` and `services'` too, like a node's configuration, and `nodes` like a node's, with the test's machines as the nodes: `nodes.hosts.<machine>` has the machine's `name` and `config`, `nodes.current` is the machine itself, and `nodes.services` and `nodes.modules` tell what the machines import, from their module graphs. So a role finds the machines playing the service's other roles as it would find nodes. If the test is a directory, a machine's files are in its `nodes/<machine>` directory, available as `path` and `privatePath`, like a node's. The test's own `nodes`, like `nodes.server = { ... }`, still defines its machines.
+The machines of a NixOS VM test get the same `my` too, like a node's configuration, with `my.pkgs` built with the machine's nixpkgs, and `my.nodes` like a node's, with the test's machines as the nodes: `my.nodes.hosts.<machine>` has the machine's `name` and `config`, `my.nodes.current` is the machine itself, and `my.nodes.services` and `my.nodes.modules` tell what the machines import, from their module graphs. So a role finds the machines playing the service's other roles as it would find nodes. If the test is a directory, a machine's files are in its `nodes/<machine>` directory, available as `path` and `privatePath`, like a node's. The test's own `nodes`, like `nodes.server = { ... }`, still defines its machines.
 
 A test called like a package also gets:
 
@@ -777,9 +800,9 @@ A service's tests test an instance of it with their own settings, made with `ext
 
 ```nix
 # services/wordpress/tests/serves.nix
-{ services', ... }:
+{ my, ... }:
 let
-  site = services'.wordpress.extendModules {
+  site = my.services.wordpress.extendModules {
     modules = [ { domains = [ "example.test" ]; } ];
   };
 in
@@ -798,11 +821,11 @@ Tests should be pure: put their data next to them, or build it in the test.
 
 ```nix
 # modules/nixos/greeter/tests/starts.nix
-{ modules', ... }:
+{ my, ... }:
 {
   name = "greeter-starts";
   nodes.machine = {
-    imports = [ modules'.greeter ];
+    imports = [ my.modules.greeter ];
     services.greeter.enable = true;
   };
   testScript = ''
@@ -813,20 +836,20 @@ Tests should be pure: put their data next to them, or build it in the test.
 
 ```nix
 # pkgs/greet/tests/runs.nix
-{ runCommand, pkgs', ... }:
+{ runCommand, my, ... }:
 runCommand "greet-runs" { } ''
-  ${pkgs'.greet}/bin/greet | grep hi
+  ${my.pkgs.greet}/bin/greet | grep hi
   touch $out
 ''
 ```
 
 ```nix
 # modules/darwin/greeter/tests/agent.nix
-{ runDarwinTest, modules', ... }:
+{ runDarwinTest, my, ... }:
 runDarwinTest (
   { config, ... }:
   {
-    imports = [ modules'.greeter ];
+    imports = [ my.modules.greeter ];
     services.greeter.enable = true;
     test = ''
       grep greeter ${config.out}/activate
@@ -862,9 +885,9 @@ By default, a profile is applied to the user of the same name. To share a profil
 }
 ```
 
-`nodes/pcs/common/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `nodes.current.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${nodes.current.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
+`nodes/pcs/common/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `my.nodes.current.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${my.nodes.current.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
 
-The arguments `nodes`, `inputs` and `pkgs'` are available to the home manager configuration too. And the `modules'` argument contains the modules defined in `modules/home` (see above), the bundles' included.
+`my.lib`, `my.nodes`, `my.inputs'` and `my.pkgs` are available to the home manager configuration too. And `my.modules` contains the modules defined in `modules/home` (see above), the bundles' included.
 
 ## Secrets Management
 
@@ -931,16 +954,16 @@ Then assign it to the nodes using it in a `secrets.nix` file next to `secrets.ya
 
 ```nix
 # secrets.nix
-{ secrets, ... }:
+{ my, ... }:
 {
   nodes = {
-    web-server.acmeDnsCredential = secrets.cloudflareToken;
-    router.ddnsToken = secrets.cloudflareToken;
+    web-server.acmeDnsCredential = my.secrets.cloudflareToken;
+    router.ddnsToken = my.secrets.cloudflareToken;
   };
 }
 ```
 
-`secrets.nix` is optional. It's either an attribute set, or a function returning one, taking `lib`, `lib'`, `inputs`, `nodes` and `secrets`. The attribute set is deeply merged over the content of `secrets.yaml`, and `secrets` is the merged result. The nodes' files are regenerated the next time you run `nixverse secrets edit`, or deploy, build or install the nodes.
+`secrets.nix` is optional. It's either an attribute set, or a function returning one, taking `lib` and `my`, with `my.lib`, `my.inputs`, `my.nodes` and `my.secrets`. The attribute set is deeply merged over the content of `secrets.yaml`, and `my.secrets` is the merged result. The nodes' files are regenerated the next time you run `nixverse secrets edit`, or deploy, build or install the nodes.
 
 ### Encrypting and Decrypting Files
 
@@ -1002,8 +1025,8 @@ Notice you can still refer to a private node configuration value, package or mod
 
 ```nix
 # nodes/hgl/configuration.nix
-{ nodes, ...}: {
-  networking.interfaces.lan.macAddress = nodes.current.lanMacAddress;
+{ my, ... }: {
+  networking.interfaces.lan.macAddress = my.nodes.current.lanMacAddress;
 }
 # private/nodes/hgl/node.nix
 {
@@ -1021,7 +1044,7 @@ Run `nixverse help` to learn about its usage.
 
 ### Install the `nixverse` Command Line Tool
 
-The `pkgs'` argument for configurations contains a `nixverse` package. You can put it in configuration `environment.systemPackages` or home manager configuration `home.packages` to make it available on the command line.
+`my.pkgs` for configurations contains a `nixverse` package. You can put it in configuration `environment.systemPackages` or home manager configuration `home.packages` to make it available on the command line.
 
 ### Deploy Multiple Nodes in Parallel
 

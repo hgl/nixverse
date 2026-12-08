@@ -74,7 +74,7 @@ let
     inherit
       lib
       self
-      lib'
+      userLib
       genUserPathAttrs
       ;
   };
@@ -89,8 +89,8 @@ let
   userServices = import ./userServices.nix {
     inherit
       lib
-      lib'
       inputs
+      userLib
       genUserPathAttrs
       ;
   };

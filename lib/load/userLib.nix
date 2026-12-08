@@ -7,8 +7,10 @@
 let
   userLibArgs = {
     inherit (inputs.nixpkgs-unstable) lib;
-    lib' = userLib;
-    inherit inputs;
+    my = {
+      lib = userLib;
+      inherit inputs;
+    };
   };
   userLib =
     builtins.foldl' (acc: path: lib.recursiveUpdate acc (lib.toFunction (import path) userLibArgs)) { }

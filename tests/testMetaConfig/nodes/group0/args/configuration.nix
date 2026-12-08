@@ -1,11 +1,10 @@
 {
   lib,
-  inputs',
-  nodes,
+  my,
   ...
 }:
 let
-  hasNodeAttr = name: if builtins.hasAttr name nodes.current then "true" else "false";
+  hasNodeAttr = name: if builtins.hasAttr name my.nodes.current then "true" else "false";
 in
 {
   options = {
@@ -18,7 +17,7 @@ in
   };
 
   config = {
-    pkg = inputs'.sample.packages.pkg;
-    userNodePackages = "${hasNodeAttr "pkgs"} ${hasNodeAttr "pkgs'"} ${hasNodeAttr "lib"} ${hasNodeAttr "lib'"}";
+    pkg = my.inputs'.sample.packages.pkg;
+    userNodePackages = "${hasNodeAttr "pkgs"} ${hasNodeAttr "lib"} ${hasNodeAttr "my"}";
   };
 }

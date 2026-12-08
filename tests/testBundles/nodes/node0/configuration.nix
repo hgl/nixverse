@@ -1,9 +1,6 @@
 {
   lib,
-  inputs',
-  modules',
-  pkgs',
-  services',
+  my,
   ...
 }:
 let
@@ -13,14 +10,14 @@ let
 in
 {
   imports = [
-    modules'.rootModule
-    modules'.bundleModule
-    modules'.publicOnlyModule
-    modules'.privateModule
-    modules'.folderOnlyModule
-    modules'.folderOsModule
-    modules'.folderOverrideModule
-    services'.pair.config.roles.server
+    my.modules.rootModule
+    my.modules.bundleModule
+    my.modules.publicOnlyModule
+    my.modules.privateModule
+    my.modules.folderOnlyModule
+    my.modules.folderOsModule
+    my.modules.folderOverrideModule
+    my.services.pair.config.roles.server
   ];
 
   options = {
@@ -43,12 +40,12 @@ in
   };
 
   config = {
-    rootPkg = pkgs'.rootPkg;
-    bundlePkg = pkgs'.pkg;
-    publicOnlyPkg = pkgs'.publicOnlyPkg;
-    extraPkg = pkgs'.extra;
-    folderOnlyPkg = pkgs'.folderOnlyPkg;
-    usesOthersPkg = pkgs'.usesOthers;
-    hasBundleInput = inputs' ? sample || inputs' ? folderOnly;
+    rootPkg = my.pkgs.rootPkg;
+    bundlePkg = my.pkgs.pkg;
+    publicOnlyPkg = my.pkgs.publicOnlyPkg;
+    extraPkg = my.pkgs.extra;
+    folderOnlyPkg = my.pkgs.folderOnlyPkg;
+    usesOthersPkg = my.pkgs.usesOthers;
+    hasBundleInput = my.inputs' ? sample || my.inputs' ? folderOnly;
   };
 }

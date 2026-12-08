@@ -1,5 +1,5 @@
 # web has no default for `greeting`, so it's only for other services to build on.
-{ services', ... }:
+{ my, ... }:
 {
-  imports = [ services'.web.config.roles.server ];
+  imports = [ my.services.web.config.roles.server ];
 }

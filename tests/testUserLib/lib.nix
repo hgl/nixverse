@@ -1,15 +1,14 @@
 {
   lib,
-  lib',
-  inputs,
+  my,
 }:
 {
   args = {
     lib = builtins.elem "x86_64-linux" lib.systems.flakeExposed;
     libP = {
-      foo = lib'.foo;
+      foo = my.lib.foo;
     };
-    inputs = lib.attrNames inputs;
+    inputs = lib.attrNames my.inputs;
   };
   foo = "bar";
 }

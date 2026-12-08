@@ -4,23 +4,24 @@
 {
   lib,
   self,
-  lib',
+  userLib,
   genUserPathAttrs,
 }:
-# The nixpkgs to build them with as `pkgs`, and what else they get, like
-# `inputs'`. They get each other as `pkgs'`.
-{ pkgs, ... }@args:
+# The nixpkgs to build them with as `pkgs`, and the flake inputs they get as
+# `my.inputs'`. They get each other as `my.pkgs`, and the custom lib as
+# `my.lib`.
+{ pkgs, inputs' }:
 lib.fix (
-  pkgs':
+  userPkgs:
   let
-    callPackage = pkgs.newScope (
-      {
-        inherit lib' pkgs';
-        nixverse = self.packages.${pkgs.stdenv.hostPlatform.system}.nixverse;
-      }
-      # Including `pkgs`, which is the same as in the scope already.
-      // args
-    );
+    callPackage = pkgs.newScope ({
+      my = {
+        lib = userLib;
+        pkgs = userPkgs;
+        inherit inputs';
+      };
+      nixverse = self.packages.${pkgs.stdenv.hostPlatform.system}.nixverse;
+    });
   in
   lib.mapAttrs (name: paths: callPackage (lib.head paths) { }) (genUserPathAttrs "pkgs")
 )

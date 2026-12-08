@@ -23,17 +23,19 @@ let
     assert lib.assertMsg (n <= 1) "Both ${path} and ${lib.elemAt paths 1} exist, only one is allowed";
     if n == 0 then null else path;
   # secrets.nix assigns secrets that secrets.yaml defines once to the nodes
-  # using them. It's merged over secrets.yaml, and gets the result as `secrets`.
+  # using them. It's merged over secrets.yaml, and gets the result as
+  # `my.secrets`.
   overlay =
     if overlayPath == null then
       { }
     else
       lib.toFunction (import overlayPath) {
         lib = inputs.nixpkgs-unstable.lib;
-        lib' = userLib;
-        inherit inputs;
-        nodes = userNodes;
-        inherit secrets;
+        my = {
+          lib = userLib;
+          nodes = userNodes;
+          inherit inputs secrets;
+        };
       };
   secrets =
     (lib.evalModules {

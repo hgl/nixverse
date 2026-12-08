@@ -1,12 +1,12 @@
-# What configurations get as `nodes`, from the hosts, the groups and the
+# What configurations get as `my.nodes`, from the hosts, the groups and the
 # hosts' module graphs:
 #
-#   nodes.hosts.<name>                            the hosts
-#   nodes.groups.<name>                           the groups
-#   nodes.services.<name>.roles.<role>.hosts      the hosts playing a role
-#   nodes.modules.<name>.hosts                    the hosts importing a module
+#   my.nodes.hosts.<name>                         the hosts
+#   my.nodes.groups.<name>                        the groups
+#   my.nodes.services.<name>.roles.<role>.hosts   the hosts playing a role
+#   my.nodes.modules.<name>.hosts                 the hosts importing a module
 #
-# with `nodes.current`, the host itself, added for each host. NixOS tests get
+# with `my.nodes.current`, the host itself, added for each host. NixOS tests get
 # the same for their machines, as hosts.
 #
 # Which hosts play a role or import a module comes from their module graphs:

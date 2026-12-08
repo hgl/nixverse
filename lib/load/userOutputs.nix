@@ -108,9 +108,13 @@ let
       call =
         path:
         lib.toFunction (import path) {
-          inherit inputs lib;
-          outputs = finalOutputs;
-          nodes = userNodes;
+          inherit lib;
+          my = {
+            lib = userLib;
+            nodes = userNodes;
+            inherit inputs;
+            outputs = finalOutputs;
+          };
         };
     }
   ) flakeOutputPaths;
@@ -126,7 +130,16 @@ let
           channel = "unstable";
           moduleType = os;
         };
-        pkgs' = getUserPkgs { inherit pkgs inputs'; };
+        my = {
+          lib = userLib;
+          pkgs = getUserPkgs {
+            inherit pkgs;
+            inherit inputs';
+          };
+          nodes = userNodes;
+          inputs' = getInputs' system;
+          outputs' = getOutputs' system;
+        };
       in
       lib.mapAttrs (outputName: paths: {
         ${system} = mergeOutputPathValues {
@@ -139,11 +152,8 @@ let
                 lib
                 system
                 pkgs
-                pkgs'
+                my
                 ;
-              inputs' = getInputs' system;
-              outputs' = getOutputs' system;
-              nodes = userNodes;
             };
         };
       }) perSystemOutputPaths

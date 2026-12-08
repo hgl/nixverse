@@ -2,7 +2,7 @@
 # directories, the flake's and the bundles', by name (see genUserPathAttrs),
 # ready to be imported:
 #
-#   modules/<type>/<name>   modules'.<name>
+#   modules/<type>/<name>   my.modules.<name>
 #
 # Modules in `modules/os` are available to both `nixos` and `darwin`. A module
 # in both the flake and its private directory is made of both.

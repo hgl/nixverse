@@ -14,8 +14,8 @@
 # from those that don't apply to it: NixOS VM tests on nix-darwin, nix-darwin
 # tests on NixOS, and a package's tests where the package isn't available.
 # Tests don't get any of the flake's nodes: they test what they belong to on
-# their own. The machines of a NixOS test get `nodes` like a host's, made of
-# the test's machines instead (see mkNodes).
+# their own. The machines of a NixOS test get `my.nodes` like a host's, made
+# of the test's machines instead (see mkNodes).
 {
   lib,
   lib',
@@ -147,24 +147,27 @@ assert lib.assertMsg (duplicates == { })
   inputs',
 }:
 let
-  pkgs' = getUserPkgs { inherit pkgs inputs'; };
-  modules' = getUserModules os;
-  privateArgs = lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
+  # What tests get as `my`: a host's, minus `nodes`, with the packages built
+  # with the tests' nixpkgs.
+  my = {
+    lib = userLib;
+    pkgs = getUserPkgs {
+      inherit pkgs;
+      inherit inputs';
+    };
+    inherit inputs';
+    modules = getUserModules os;
+    services = userServices;
+  }
+  // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
     privatePath = "${userFlakePath}/private";
   };
-  # What every configuration built by nixverse gets, minus `nodes`, which
-  # the machines of a NixOS test get from the test.
+  # What every configuration built by nixverse gets. A configuration gets its
+  # own `my`, like a host: the packages built with its own nixpkgs, and for
+  # the machines of a NixOS test, `nodes` from the test.
   specialArgs = {
-    lib' = userLib;
-    inherit inputs' modules';
-    services' = userServices;
-  }
-  // privateArgs;
-  baseModule =
-    { pkgs, ... }:
-    {
-      _module.args.pkgs' = getUserPkgs { inherit pkgs inputs'; };
-    };
+    inherit my;
+  };
 
   # nixpkgs' NixOS VM tests, for a test in `dir`. Returns null on nix-darwin.
   runNixOSTest =
@@ -178,17 +181,22 @@ let
           (machinesModule dir)
         ];
         node = { inherit specialArgs; };
-        defaults = baseModule;
       };
 
-  # Gives a NixOS test's machines `nodes` like a host's, with the machines as
-  # the hosts: their configurations, and their files in the test's
+  # Gives a NixOS test's machines `my.nodes` like a host's, with the machines
+  # as the hosts: their configurations, and their files in the test's
   # nodes/<machine> directory, if it's a directory.
   #
   # The machines' module graphs, which tell what they import, aren't in what
   # the test framework gives as `nodes`, which only has their configurations,
   # but in the evaluation of each, which the `nodes` option keeps in its
   # valueMeta.
+  #
+  # `my` has to resolve imports, so it's a special argument, but the test
+  # framework gives all machines the same ones. Each machine is a submodule
+  # of one type, so that type is replaced with one that merges a machine like
+  # the original does, with the machine's own `my` among its special
+  # arguments.
   machinesModule =
     dir:
     { config, options, ... }:
@@ -207,18 +215,54 @@ let
         ) config.nodes;
         graphs = lib.mapAttrs (_: meta: meta.configuration.graph) options.nodes.valueMeta.attrs;
       };
+      perMachine =
+        type:
+        let
+          inherit (type.functor) payload;
+        in
+        type
+        // {
+          # Declaring an option makes its type anew from its submodules.
+          substSubModules = modules: perMachine (type.substSubModules modules);
+          merge = {
+            __functor =
+              self: loc: defs:
+              (self.v2 { inherit loc defs; }).value;
+            v2 =
+              { loc, defs }@args:
+              let
+                name = lib.last loc;
+                merged =
+                  (lib.types.submoduleWith (
+                    payload
+                    // {
+                      specialArgs = payload.specialArgs // {
+                        my = my // {
+                          pkgs = getUserPkgs {
+                            inherit inputs';
+                            inherit (merged.value._module.args) pkgs;
+                          };
+                          nodes = machineNodes // {
+                            current = machineNodes.hosts.${name};
+                          };
+                        };
+                      };
+                    }
+                  )).merge.v2
+                    args;
+              in
+              merged;
+          };
+        };
     in
     {
-      defaults =
-        { name, ... }:
-        {
-          _module.args.nodes = lib.mkForce (
-            machineNodes
-            // {
-              current = machineNodes.hosts.${name};
-            }
-          );
-        };
+      config = {
+        node.type = perMachine options.node.type.default;
+      }
+      # Containers are machines too, in the nixpkgs that have them.
+      // lib.optionalAttrs (options ? container) {
+        container.type = perMachine options.container.type.default;
+      };
     };
 
   # nix-darwin can't boot a VM, so like nix-darwin's own tests, this builds a
@@ -229,15 +273,24 @@ let
     if os != "darwin" then
       null
     else
-      (inputs'.nix-darwin.lib.darwinSystem {
-        inherit specialArgs;
-        modules = [
-          baseModule
-          darwinTestModule
-          { nixpkgs.hostPlatform = system; }
-          test
-        ];
-      }).config.system.build.run-test;
+      let
+        configuration = inputs'.nix-darwin.lib.darwinSystem {
+          specialArgs = specialArgs // {
+            my = my // {
+              pkgs = getUserPkgs {
+                inherit inputs';
+                inherit (configuration) pkgs;
+              };
+            };
+          };
+          modules = [
+            darwinTestModule
+            { nixpkgs.hostPlatform = system; }
+            test
+          ];
+        };
+      in
+      configuration.config.system.build.run-test;
   darwinTestModule =
     { config, pkgs, ... }:
     {
@@ -264,13 +317,7 @@ let
 
   # What tests get besides nixpkgs' own arguments.
   testArgs = {
-    inherit
-      pkgs'
-      inputs'
-      modules'
-      ;
-    services' = userServices;
-    lib' = userLib;
+    inherit my;
   };
 
   # A test is either a NixOS test module, like those in nixpkgs' nixos/tests,
@@ -316,7 +363,7 @@ let
   isAvailable =
     name:
     let
-      drv = pkgs'.${name} or null;
+      drv = my.pkgs.${name} or null;
     in
     drv != null && (!lib.isDerivation drv || lib.meta.availableOn pkgs.stdenv.hostPlatform drv);
 in

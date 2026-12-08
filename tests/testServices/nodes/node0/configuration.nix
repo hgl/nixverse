@@ -1,9 +1,9 @@
-{ services', ... }:
+{ my, ... }:
 {
   imports = [
-    services'.hello.config.roles.server
-    services'.hi.config.roles.server
-    services'.hi.config.roles.client
-    services'.plain.config.roles.only
+    my.services.hello.config.roles.server
+    my.services.hi.config.roles.server
+    my.services.hi.config.roles.client
+    my.services.plain.config.roles.only
   ];
 }

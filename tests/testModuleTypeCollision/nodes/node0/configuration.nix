@@ -1,4 +1,4 @@
-{ modules', ... }:
+{ my, ... }:
 {
-  imports = [ modules'.collide ];
+  imports = [ my.modules.collide ];
 }
