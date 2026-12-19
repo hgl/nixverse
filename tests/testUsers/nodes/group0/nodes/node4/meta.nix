@@ -1,0 +1,3 @@
+{
+  users.other.name = "alice";
+}

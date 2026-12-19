@@ -11,8 +11,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  # The hosts and groups, by name.
-  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
+  inherit (outputs.nixverse) nodes;
   etc =
     node:
     lib.mapAttrs (_: file: file.text) (

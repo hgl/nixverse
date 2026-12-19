@@ -1,12 +1,11 @@
 {
   lib,
   my,
-  service,
   ...
 }:
 {
-  environment.etc."${service.name}-server".text =
-    "${service.config.greeting} from ${my.nodes.current.name} as ${service.config.label}, clients: ${
-      lib.concatStringsSep "," (lib.attrNames my.nodes.services.${service.name}.roles.client.hosts)
+  environment.etc."${my.service.name}-server".text =
+    "${my.service.config.greeting} from ${my.node.name} as ${my.service.config.label}, clients: ${
+      lib.concatStringsSep "," (lib.attrNames my.service.nodes.client)
     }";
 }

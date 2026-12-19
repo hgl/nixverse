@@ -28,32 +28,27 @@ in
     system = mkOption {
       type = types.nonEmptyStr;
     };
-    deploy = mkOption {
-      type = types.submodule {
-        options = {
-          targetHost = mkOption {
-            type = types.nullOr types.nonEmptyStr;
-            default = null;
-          };
-          buildOnRemote = mkOption {
-            type = types.bool;
-            default = false;
-          };
-          useSubstitutes = mkOption {
-            type = types.bool;
-            default = true;
-          };
-          useRemoteSudo = mkOption {
-            type = types.bool;
-            default = false;
-          };
-          sshOpts = mkOption {
-            type = types.listOf types.nonEmptyStr;
-            default = [ ];
-          };
-        };
+    deploy = {
+      targetHost = mkOption {
+        type = types.nullOr types.nonEmptyStr;
+        default = null;
       };
-      default = { };
+      buildOnRemote = mkOption {
+        type = types.bool;
+        default = false;
+      };
+      useSubstitutes = mkOption {
+        type = types.bool;
+        default = true;
+      };
+      useRemoteSudo = mkOption {
+        type = types.bool;
+        default = false;
+      };
+      sshOpts = mkOption {
+        type = types.listOf types.nonEmptyStr;
+        default = [ ];
+      };
     };
     users = mkOption {
       type = types.attrsOf (
@@ -75,32 +70,27 @@ in
       );
       default = { };
     };
-    install = mkOption {
-      type = types.submodule {
-        options = {
-          targetHost = mkOption {
-            type = types.str;
-            default = config.deploy.targetHost;
-          };
-          buildOnRemote = mkOption {
-            type = types.bool;
-            default = config.deploy.buildOnRemote;
-          };
-          useSubstitutes = mkOption {
-            type = types.bool;
-            default = config.deploy.useSubstitutes;
-          };
-          useRemoteSudo = mkOption {
-            type = types.bool;
-            default = config.deploy.useRemoteSudo;
-          };
-          sshOpts = mkOption {
-            type = types.listOf types.nonEmptyStr;
-            default = config.deploy.sshOpts;
-          };
-        };
+    install = {
+      targetHost = mkOption {
+        type = types.nullOr types.nonEmptyStr;
+        default = config.deploy.targetHost;
       };
-      default = { };
+      buildOnRemote = mkOption {
+        type = types.bool;
+        default = config.deploy.buildOnRemote;
+      };
+      useSubstitutes = mkOption {
+        type = types.bool;
+        default = config.deploy.useSubstitutes;
+      };
+      useRemoteSudo = mkOption {
+        type = types.bool;
+        default = config.deploy.useRemoteSudo;
+      };
+      sshOpts = mkOption {
+        type = types.listOf types.nonEmptyStr;
+        default = config.deploy.sshOpts;
+      };
     };
   };
 }

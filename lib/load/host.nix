@@ -7,18 +7,25 @@
   getUserInputs,
   getUserModules,
   userServices,
-  getUserNodes,
+  userNodes,
   rawNode,
 }:
 let
   hostName = rawNode.name;
-  # The nodes, with the host itself as `current`.
-  nodes = getUserNodes { current = hostName; };
+  inherit (userNodes) nodes nodesBy;
+  node = nodes.${hostName};
+  parent = if rawNode.parentName == null then null else nodes.${rawNode.parentName};
+  ancestors = n: if n.parent == null then [ ] else ancestors n.parent ++ [ n.parent ];
+  groupDirs = map (g: g.dir) (ancestors { inherit parent; });
   # What the host's meta configuration gets as `my`.
   metaMy = {
     lib = userLib;
-    inherit inputs';
-    inherit nodes;
+    inherit
+      inputs'
+      node
+      nodes
+      nodesBy
+      ;
   };
   # What the host's configurations get as `my`.
   #
@@ -50,34 +57,29 @@ let
             ./modules/nixos/assertions.nix
             ./modules/nixos/meta.nix
             {
-              users = lib.mapAttrs (key: paths: { }) homeFiles;
+              users = lib.mapAttrs (_: _: { }) homeFiles;
             }
           ]
           ++ map (
             def:
-            (
-              args:
-              {
-                _file = "${def.file}${
-                  lib.optionalString (lib.length def.loc != 0) "#${lib.concatStringsSep "." def.loc}"
-                }";
-              }
-              // lib.toFunction def.value {
-                inherit (args)
-                  lib
-                  my
-                  ;
-              }
-            )
+            args:
+            {
+              _file = def.file;
+            }
+            // lib.toFunction def.value {
+              inherit (args) lib my;
+            }
           ) rawNode.defs;
         })
         config
         options
         ;
     in
-    assert lib.assertMsg (options.channel.isDefined
+    assert lib.assertMsg (
+      options.channel.isDefined
     ) "Missing required meta configuration `channel` for host `${hostName}`";
-    assert lib.assertMsg (options.system.isDefined
+    assert lib.assertMsg (
+      options.system.isDefined
     ) "Missing required meta configuration `system` for host `${hostName}`";
     lib.asserts.checkAssertWarn config.assertions config.warnings (
       lib.removeAttrs config [
@@ -105,7 +107,7 @@ let
       # 2. hardware-configuration.nix already uses lib.mkDefault and can
       #    conflict
       nixpkgs.hostPlatform = system;
-      networking.hostName = lib.mkDefault nodes.current.name;
+      networking.hostName = lib.mkDefault node.name;
       environment.systemPackages = [ pkgs.rsync ]; # for fs sync support
     };
   configuration = mkConfiguration {
@@ -157,7 +159,13 @@ let
           useUserPackages = lib.mkDefault true;
           extraSpecialArgs = {
             my = {
-              inherit (my) lib pkgs nodes;
+              inherit (my)
+                lib
+                pkgs
+                node
+                nodes
+                nodesBy
+                ;
               inputs' = getUserInputs {
                 inherit
                   system
@@ -223,20 +231,20 @@ let
     .${os};
   recursiveFindFiles =
     fileName:
-    lib'.optionalPath "${userFlakePath}/nodes/common/${fileName}"
-    ++ lib'.optionalPath "${userFlakePath}/private/nodes/common/${fileName}"
+    lib'.optionalPath "${userFlakePath}/nodes/${fileName}"
+    ++ lib'.optionalPath "${userFlakePath}/private/nodes/${fileName}"
     ++ lib.concatMap (
-      parentName:
-      lib'.optionalPath "${userFlakePath}/nodes/${parentName}/common/${fileName}"
-      ++ lib'.optionalPath "${userFlakePath}/private/nodes/${parentName}/common/${fileName}"
-    ) rawNode.groupNames
+      groupDir:
+      lib'.optionalPath "${userFlakePath}/${groupDir}/${fileName}"
+      ++ lib'.optionalPath "${userFlakePath}/private/${groupDir}/${fileName}"
+    ) groupDirs
     ++ lib'.optionalPath "${rawNode.path}/${fileName}"
     ++ lib'.optionalPath "${rawNode.privatePath}/${fileName}";
   homeFiles = lib'.genSubdirImportPathAttrsByNames [ "home" ] (
-    lib.concatMap (parentName: [
-      "${userFlakePath}/nodes/${parentName}/common/users"
-      "${userFlakePath}/private/nodes/${parentName}/common/users"
-    ]) rawNode.groupNames
+    lib.concatMap (groupDir: [
+      "${userFlakePath}/${groupDir}/users"
+      "${userFlakePath}/private/${groupDir}/users"
+    ]) groupDirs
     ++ [
       "${rawNode.path}/users"
       "${rawNode.privatePath}/users"
@@ -257,16 +265,13 @@ let
     enabled;
 in
 lib.removeAttrs rawNode [
-  "createdByGroup"
-  "parentNames"
-  "groupNames"
-  "recursiveFoldParentNames"
-  "recursiveFoldChildNames"
+  "defs"
+  "parentName"
 ]
-// metaConfig
 // {
-  parents = lib.genAttrs rawNode.parentNames (name: nodes.groups.${name});
-  groups = lib.genAttrs rawNode.groupNames (name: nodes.groups.${name});
+  meta = metaConfig;
+  inherit parent;
+  groups = if parent == null then { } else parent.groups // { ${parent.name} = parent; };
   inherit
     configuration
     diskConfigPaths
@@ -275,5 +280,4 @@ lib.removeAttrs rawNode [
     ;
   inherit (configuration) config pkgs graph;
   lib = configuration.pkgs.lib;
-  dir = lib.removePrefix "${userFlakePath}/" rawNode.path;
 }

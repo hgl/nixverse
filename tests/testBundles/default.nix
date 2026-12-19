@@ -10,8 +10,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  # The hosts and groups, by name.
-  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
+  inherit (outputs.nixverse) nodes;
 in
 {
   # A bundle's packages, modules and services are with the flake's own, in
@@ -66,6 +65,21 @@ in
       rootModule = [ "node0" ];
       privateModule = [ "node0" ];
       pairServer = [ "node0" ];
+      node0Modules = [
+        "bundleModule"
+        "folderOnlyModule"
+        "folderOsModule"
+        "folderOverrideModule"
+        "privateModule"
+        "publicOnlyModule"
+        "rootModule"
+      ];
+      node0Services = {
+        pair.roles.server = true;
+      };
+      node1Services = {
+        pair.roles.client = true;
+      };
     };
   };
   services = {

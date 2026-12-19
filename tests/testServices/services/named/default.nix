@@ -3,8 +3,8 @@
 {
   name = "renamed";
   roles.only =
-    { service, ... }:
+    { my, ... }:
     {
-      environment.etc.named.text = "${name}, ${service.name} as ${service.config.name}";
+      environment.etc.named.text = "${name}, ${my.service.name} as ${my.service.config.name}";
     };
 }

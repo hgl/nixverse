@@ -653,8 +653,9 @@ Evaluate a Nix expression, with these variables available:
   lib           nixpkgs lib
   my.lib        your custom lib
   my.inputs     flake inputs
-  my.nodes      the nodes, like configurations get them: my.nodes.hosts.<name>,
-                my.nodes.groups.<name>, my.nodes.services and my.nodes.modules
+  my.nodes      every host and group, by name: my.nodes.<name>
+  my.nodesBy    hosts, groups, services and modules indexes: my.nodesBy.hosts,
+                my.nodesBy.groups, my.nodesBy.services and my.nodesBy.modules
 
 Options:
   -h, --help    show this help
@@ -698,7 +699,7 @@ let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
   my = {
     inherit (flake) lib;
-    inherit (flake.nixverse) inputs nodes;
+    inherit (flake.nixverse) inputs nodes nodesBy;
   };
 in
 $expr
@@ -1134,8 +1135,9 @@ Evaluate a Nix expression, with these variables available:
   lib           nixpkgs lib
   my.lib        your custom lib
   my.inputs     flake inputs
-  my.nodes      the nodes, like configurations get them: my.nodes.hosts.<name>,
-                my.nodes.groups.<name>, my.nodes.services and my.nodes.modules
+  my.nodes      every host and group, by name: my.nodes.<name>
+  my.nodesBy    hosts, groups, services and modules indexes: my.nodesBy.hosts,
+                my.nodesBy.groups, my.nodesBy.services and my.nodesBy.modules
   my.secrets    all secrets
 
 Options:
@@ -1194,7 +1196,7 @@ let
   lib = flake.nixverse.inputs.nixpkgs-unstable.lib;
   my = {
     inherit (flake) lib;
-    inherit (flake.nixverse) inputs nodes;
+    inherit (flake.nixverse) inputs nodes nodesBy;
     secrets = builtins.fromJSON $secrets_json;
   };
 in

@@ -10,8 +10,6 @@
   getUserPkgs,
   getUserTests,
   systems,
-  # For what only nixverse itself uses of a node, like how its groups nest.
-  rawNodes,
   userNodes,
 }:
 let
@@ -111,7 +109,7 @@ let
           inherit lib;
           my = {
             lib = userLib;
-            nodes = userNodes;
+            inherit (userNodes) nodes nodesBy;
             inherit inputs;
             outputs = finalOutputs;
           };
@@ -136,7 +134,7 @@ let
             inherit pkgs;
             inherit inputs';
           };
-          nodes = userNodes;
+          inherit (userNodes) nodes nodesBy;
           inputs' = getInputs' system;
           outputs' = getOutputs' system;
         };
@@ -272,13 +270,13 @@ let
     os:
     lib.concatMapAttrs (
       name: node:
-      if node.os == os then
+      if node.meta.os == os then
         {
           ${name} = node.configuration;
         }
       else
         { }
-    ) userNodes.hosts;
+    ) userNodes.nodesBy.hosts;
 
   finalOutputs =
     {
@@ -288,7 +286,7 @@ let
       inherit apps checks;
       nixverse = {
         inherit lib lib';
-        nodes = userNodes;
+        inherit (userNodes) nodes nodesBy;
         inherit (userFlake) inputs;
         getSecrets = import ./getSecrets.nix {
           inherit
@@ -297,7 +295,6 @@ let
             inputs
             userLib
             userFlakePath
-            rawNodes
             userNodes
             ;
         };

@@ -14,14 +14,16 @@
 # module (usually a file) for the nodes playing that part. It can import
 # other services to build on them, and defining a role they have adds to it.
 #
-# A role is imported with the service as the `service` argument:
+# A role is imported with the service in `my.service`:
 #
-#   service.name     the service's key in `my.services`
-#   service.config   its configuration, as above, from the evaluation the
-#                    role comes from, extended or not
+#   my.service.name     the service's key in `my.services`
+#   my.service.config   its configuration, as above, from the evaluation the
+#                       role comes from, extended or not
+#   my.service.nodes    the hosts playing each of its roles, by role name
+#                       (from `my.nodesBy.services.<name>.roles`)
 #
 # Each role is imported under a key unique to its service and role,
-# nixverse-service:<name>:<role>, which is how `my.nodes.services` finds the
+# nixverse-service:<name>:<role>, which is how `my.nodesBy.services` finds the
 # nodes playing it, in their module graphs (see mkNodes).
 {
   lib,
@@ -36,8 +38,8 @@ let
     let
       # A deferredModule, like the nixpkgs type: a module for the nodes, which
       # every definition of the role adds to. Merged into what nodes import
-      # instead, with the service of the evaluation it's in as the `service`
-      # argument, under its key.
+      # instead, with the service of the evaluation it's in as `my.service`,
+      # under its key.
       roleType =
         service:
         lib.mkOptionType {
@@ -79,7 +81,7 @@ let
             default = { };
             description = ''
               The roles of the service, each a module for the nodes playing
-              that part, imported with the service as the `service` argument.
+              that part, imported with the service as `my.service`.
             '';
           };
         };
@@ -89,15 +91,29 @@ let
         service: role: def:
         let
           module = if isFile def.value then import def.value else def.value;
+          functionArgs = lib.functionArgs module;
+          wantsMy = functionArgs == { } || functionArgs ? my;
         in
         {
           _file = if isFile def.value then toString def.value else "${def.file}, via option roles.${role}";
           imports = [
             (
-              if lib.isFunction module then
-                lib.setFunctionArgs (args: module (args // { inherit service; })) (
-                  lib.removeAttrs (lib.functionArgs module) [ "service" ]
-                )
+              if lib.isFunction module && wantsMy then
+                lib.setFunctionArgs (
+                  args:
+                  module (
+                    args
+                    // {
+                      my = args.my // {
+                        service =
+                          service
+                          // lib.optionalAttrs (args.my ? nodesBy) {
+                            nodes = args.my.nodesBy.services.${name}.roles;
+                          };
+                      };
+                    }
+                  )
+                ) functionArgs
               else
                 module
             )

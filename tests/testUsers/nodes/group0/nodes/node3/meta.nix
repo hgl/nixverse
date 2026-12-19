@@ -1,0 +1,3 @@
+{
+  users.main.enable = false;
+}

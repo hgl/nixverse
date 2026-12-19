@@ -4,14 +4,12 @@
   inputs,
   userLib,
   userFlakePath,
-  rawNodes,
   userNodes,
 }:
 # The decrypted content of secrets.yaml.
 data:
 let
-  # The hosts and groups, by name.
-  nodes = userNodes.hosts // userNodes.groups;
+  inherit (userNodes) nodes nodesBy;
   overlayPath =
     let
       paths =
@@ -33,8 +31,12 @@ let
         lib = inputs.nixpkgs-unstable.lib;
         my = {
           lib = userLib;
-          nodes = userNodes;
-          inherit inputs secrets;
+          inherit
+            inputs
+            nodes
+            nodesBy
+            secrets
+            ;
         };
       };
   secrets =
@@ -55,18 +57,16 @@ let
       host = {
         ${nodeName} = true;
       };
-      group = lib.mapAttrs (nodeName: node: true) node.hosts;
+      group = lib.mapAttrs (_: _: true) node.hosts;
     }
     .${node.type}
   ) secrets.nodes;
+  ancestors = node: if node.parent == null then [ ] else ancestors node.parent ++ [ node.parent ];
   nodesSecrets = lib.mapAttrs (
     nodeName: _:
-    rawNodes.${nodeName}.recursiveFoldParentNames (
-      acc: parentNames: _:
-      lib.recursiveUpdate (builtins.foldl' (
-        acc: parentName: lib.recursiveUpdate acc secrets.nodes.${parentName} or { }
-      ) { } parentNames) acc
-    ) secrets.nodes.${nodeName} or { }
+    builtins.foldl' (
+      acc: name: lib.recursiveUpdate acc (secrets.nodes.${name} or { })
+    ) { } (map (g: g.name) (ancestors nodes.${nodeName}) ++ [ nodeName ])
   ) nodeNameAttrs;
 in
 {

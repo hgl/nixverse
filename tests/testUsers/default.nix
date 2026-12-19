@@ -10,8 +10,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  # The hosts and groups, by name.
-  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
+  inherit (outputs.nixverse) nodes;
 in
 {
   # Profile `main` is mapped to the user name set on the node, and config from
@@ -28,7 +27,7 @@ in
     expected = [ "bob" ];
   };
   node1-meta = {
-    expr = nodes.node1.users.main.name;
+    expr = nodes.node1.meta.users.main.name;
     expected = "bob";
   };
   # The group default applies when the node doesn't override it.
@@ -39,7 +38,7 @@ in
     };
   };
   node2-meta = {
-    expr = nodes.node2.users.main.name;
+    expr = nodes.node2.meta.users.main.name;
     expected = "alice";
   };
   # A disabled profile is not applied.

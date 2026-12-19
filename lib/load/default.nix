@@ -106,7 +106,7 @@ let
       getUserPkgs
       ;
   };
-  getUserNodes = import ./getUserNodes.nix {
+  userNodes = import ./userNodes.nix {
     inherit
       lib
       lib'
@@ -116,14 +116,6 @@ let
       getUserModules
       getUserPkgs
       userServices
-      rawNodes
-      ;
-  };
-  rawNodes = import ./rawNodes.nix {
-    inherit
-      lib
-      lib'
-      userFlakePath
       ;
   };
   userOutputs = import ./userOutputs.nix {
@@ -139,9 +131,8 @@ let
       getUserPkgs
       getUserTests
       systems
-      rawNodes
+      userNodes
       ;
-    userNodes = getUserNodes { };
   };
 in
 assert lib.assertMsg (

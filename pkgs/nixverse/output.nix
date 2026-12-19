@@ -7,8 +7,9 @@
   userNodes,
 }:
 let
-  # The hosts and groups, by name.
-  nodes = userNodes.hosts // userNodes.groups;
+  inherit (userNodes) nodes;
+  ancestorsDesc =
+    node: if node.parent == null then [ ] else [ node.parent.dir ] ++ ancestorsDesc node.parent;
 in
 {
   getNodeNames =
@@ -80,8 +81,10 @@ in
         nodeName:
         let
           node = nodes.${nodeName};
+          # Leaf-to-root ancestor group dirs so closer groups override shallower ones.
+          groupDirs = ancestorsDesc node;
         in
-        "${nodeName},${node.dir},${toString (lib.attrNames node.groups)}"
+        "${nodeName},${node.dir},${toString groupDirs}"
       ) nodeNames
     );
   userMakefile = lib.concatLines (
@@ -91,8 +94,8 @@ in
         {
           host = [
             ".PHONY: nodes/${nodeName}"
-            "node_${nodeName}_os := ${node.os}"
-            "node_${nodeName}_channel := ${node.channel}"
+            "node_${nodeName}_os := ${node.meta.os}"
+            "node_${nodeName}_channel := ${node.meta.channel}"
           ];
           group = [
             ".PHONY: nodes/${nodeName}"
@@ -118,8 +121,8 @@ in
       nodeName:
       let
         node = nodes.${nodeName};
-        targetHostArg = lib.escapeShellArg node.install.targetHost;
-        sshOpts = "${lib.escapeShellArg (map (opt: "-o ${lib.escapeShellArg opt}") node.deploy.sshOpts)}";
+        targetHostArg = lib.escapeShellArg node.meta.install.targetHost;
+        sshOpts = "${lib.escapeShellArg (map (opt: "-o ${lib.escapeShellArg opt}") node.meta.install.sshOpts)}";
         hwFileArg = lib.escapeShellArg "${userFlakeSourcePath}/${node.dir}/hardware-configuration.nix";
         flakeArg = "--flake ${lib.escapeShellArg "${userFlakeSourcePath}#${nodeName}"}";
         fsDirArg = lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs";
@@ -132,10 +135,10 @@ in
         '';
       in
       assert lib.assertMsg (
-        node.os != "darwin"
+        node.meta.os != "darwin"
       ) "Deploy to the darwin node ${nodeName} directly to install nix-darwin";
       assert lib.assertMsg (
-        node.install.targetHost != null
+        node.meta.install.targetHost != null
       ) "Missing meta configuration install.targetHost for node ${nodeName}";
       {
         name = nodeName;
@@ -191,8 +194,8 @@ in
               ${generateHwCommand}
               NIX_SSHOPTS=${sshOpts} nixos-rebuild boot \
                 --install-bootloader --target-host ${targetHostArg} ${flakeArg} \
-                ${lib.optionalString node.install.useSubstitutes "--use-substitutes"} \
-                ${lib.optionalString node.install.useRemoteSudo "--use-remote-sudo"} \
+                ${lib.optionalString node.meta.install.useSubstitutes "--use-substitutes"} \
+                ${lib.optionalString node.meta.install.useRemoteSudo "--use-remote-sudo"} \
                 "$@"
               ssh ${targetHostArg} reboot
             ''
@@ -203,9 +206,9 @@ in
               fi
               nixos-anywhere --no-disko-deps \
                 ${flakeArg} ${sshOpts} \
-                --build-on ${if node.install.buildOnRemote then "remote" else "local"} \
+                --build-on ${if node.meta.install.buildOnRemote then "remote" else "local"} \
                 --phases disko,install${lib.optionalString reboot ",reboot"} \
-                ${lib.optionalString (!node.install.useSubstitutes) "--no-substitute-on-destination"} \
+                ${lib.optionalString (!node.meta.install.useSubstitutes) "--no-substitute-on-destination"} \
                 ${lib.optionalString generateHardwareConfig "--generate-hardware-config nixos-generate-config ${hwFileArg}"} \
                 "$@" ${targetHostArg}
             '';
@@ -222,7 +225,7 @@ in
             nixos = "nixosConfigurations.${nodeName}.config.system.build.toplevel";
             darwin = "darwinConfigurations.${nodeName}.system";
           }
-          .${node.os};
+          .${node.meta.os};
       in
       {
         name = nodeName;
@@ -240,7 +243,7 @@ in
       confirmTimeout,
     }:
     let
-      localNodeNames = lib.filter (nodeName: nodes.${nodeName}.deploy.targetHost == null) nodeNames;
+      localNodeNames = lib.filter (nodeName: nodes.${nodeName}.meta.deploy.targetHost == null) nodeNames;
     in
     assert lib.assertMsg (
       lib.length localNodeNames <= 1
@@ -250,14 +253,14 @@ in
       let
         node = nodes.${nodeName};
         targetHost = lib.optionalString (
-          node.deploy.targetHost != null
-        ) "--target-host ${lib.escapeShellArg node.deploy.targetHost}";
+          node.meta.deploy.targetHost != null
+        ) "--target-host ${lib.escapeShellArg node.meta.deploy.targetHost}";
         buildHost = lib.optionalString (
-          node.deploy.targetHost != null && node.deploy.buildOnRemote
-        ) "--build-host ${lib.escapeShellArg node.deploy.targetHost}";
-        useSubstitutes = lib.optionalString (node.deploy.useSubstitutes) "--use-substitutes";
-        useRemoteSudo = lib.optionalString (node.deploy.useRemoteSudo) "--use-remote-sudo";
-        sshOpts = map (opt: "-o ${lib.escapeShellArg opt}") node.deploy.sshOpts;
+          node.meta.deploy.targetHost != null && node.meta.deploy.buildOnRemote
+        ) "--build-host ${lib.escapeShellArg node.meta.deploy.targetHost}";
+        useSubstitutes = lib.optionalString (node.meta.deploy.useSubstitutes) "--use-substitutes";
+        useRemoteSudo = lib.optionalString (node.meta.deploy.useRemoteSudo) "--use-remote-sudo";
+        sshOpts = map (opt: "-o ${lib.escapeShellArg opt}") node.meta.deploy.sshOpts;
         common = "--flake '${userFlakePath}#${nodeName}' --show-trace";
         rebuildAction =
           if dryRun then
@@ -284,13 +287,13 @@ in
             nixos = "NIX_SSHOPTS=${lib.escapeShellArg rebuildSshOpts} nixos-rebuild ${rebuildAction} ${targetHost} ${buildHost} ${useSubstitutes} ${useRemoteSudo} ${common}";
             darwin = "sudo darwin-rebuild ${if dryRun then "build" else "switch"} ${common}";
           }
-          .${node.os};
+          .${node.meta.os};
         # A remote node activating the new system now switches back to the
         # current one by itself unless the deploy can still reach it afterwards.
         # A reboot is covered by the boot loader instead.
         confirm =
-          node.deploy.targetHost != null
-          && node.os == "nixos"
+          node.meta.deploy.targetHost != null
+          && node.meta.os == "nixos"
           && lib.elem rebuildAction [
             "switch"
             "test"
@@ -298,8 +301,8 @@ in
           && confirmTimeout > 0;
         confirmArgs = lib.concatStringsSep " " (
           [
-            (lib.escapeShellArg node.deploy.targetHost)
-            (lib.escapeShellArg (lib.optionalString node.deploy.useRemoteSudo "sudo"))
+            (lib.escapeShellArg node.meta.deploy.targetHost)
+            (lib.escapeShellArg (lib.optionalString node.meta.deploy.useRemoteSudo "sudo"))
             (toString confirmTimeout)
           ]
           ++ sshOpts
@@ -307,25 +310,25 @@ in
         # Once the new system is active, give the copied files the owners and
         # modes its tmpfiles rules declare. A reboot applies them by itself.
         applyTmpfiles =
-          node.os == "nixos"
+          node.meta.os == "nixos"
           && lib.elem rebuildAction [
             "switch"
             "test"
           ];
         tmpfiles = "tmpfiles_fs ${
-          lib.escapeShellArg (if node.deploy.targetHost != null then node.deploy.targetHost else "")
+          lib.escapeShellArg (if node.meta.deploy.targetHost != null then node.meta.deploy.targetHost else "")
         } ${lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs"}";
         rebootCommand =
-          if node.deploy.targetHost != null then
-            "ssh ${lib.concatStringsSep " " sshOpts} ${lib.escapeShellArg node.deploy.targetHost} ${lib.optionalString node.deploy.useRemoteSudo "sudo "}reboot"
+          if node.meta.deploy.targetHost != null then
+            "ssh ${lib.concatStringsSep " " sshOpts} ${lib.escapeShellArg node.meta.deploy.targetHost} ${lib.optionalString node.meta.deploy.useRemoteSudo "sudo "}reboot"
           else
             "reboot";
       in
       assert lib.assertMsg (
-        reboot -> node.os == "nixos"
+        reboot -> node.meta.os == "nixos"
       ) "--reboot is only supported for a NixOS node, which ${nodeName} is not";
       assert lib.assertMsg (
-        ephemeral -> node.os == "nixos"
+        ephemeral -> node.meta.os == "nixos"
       ) "--ephemeral is only supported for a NixOS node, which ${nodeName} is not";
       {
         name = nodeName;
@@ -333,10 +336,10 @@ in
           [ "set -e" ]
           # Copy the files before activating, so the new generation finds them.
           # Locally only on NixOS, where the deploy already runs as root.
-          ++ lib.optionals (!dryRun && (node.deploy.targetHost != null || node.os == "nixos")) [
+          ++ lib.optionals (!dryRun && (node.meta.deploy.targetHost != null || node.meta.os == "nixos")) [
             ". ${lib.escapeShellArg "${nixversePath}/share/nixverse/utils.sh"}"
             "rsync_fs ${
-              lib.escapeShellArg (if node.deploy.targetHost != null then node.deploy.targetHost else "")
+              lib.escapeShellArg (if node.meta.deploy.targetHost != null then node.meta.deploy.targetHost else "")
             } ${lib.escapeShellArg "${userFlakeSourcePath}/build/nodes/${nodeName}/fs"}"
           ]
           ++ (
@@ -365,22 +368,22 @@ in
       nodeName:
       let
         node = nodes.${nodeName};
-        sshOpts = lib.concatStringsSep " " (map (opt: "-o ${lib.escapeShellArg opt}") node.deploy.sshOpts);
+        sshOpts = lib.concatStringsSep " " (map (opt: "-o ${lib.escapeShellArg opt}") node.meta.deploy.sshOpts);
         hwFileArg = lib.escapeShellArg "${userFlakeSourcePath}/${node.dir}/hardware-configuration.nix";
         noFilesystemsArg = lib.optionalString (node.diskConfigPaths != [ ]) " --no-filesystems";
       in
       assert lib.assertMsg (
-        node.os == "nixos"
+        node.meta.os == "nixos"
       ) "Updating hardware configuration is only supported for a NixOS node, which ${nodeName} is not";
       assert lib.assertMsg (
-        node.deploy.targetHost != null
+        node.meta.deploy.targetHost != null
       ) "Missing meta configuration deploy.targetHost for node ${nodeName}";
       {
         name = nodeName;
         command = ''
           set -euo pipefail
 
-          hw=$(ssh ${sshOpts} ${lib.escapeShellArg node.deploy.targetHost} \
+          hw=$(ssh ${sshOpts} ${lib.escapeShellArg node.meta.deploy.targetHost} \
             nixos-generate-config --show-hardware-config${noFilesystemsArg})
           if [[ -e ${hwFileArg} ]]; then
             printf '%s\n' "$hw" >${hwFileArg}
@@ -394,7 +397,7 @@ in
   getNodeRsyncCommands =
     nodeNames: userFlakeSourcePath: nixversePath:
     let
-      localNodeNames = lib.filter (nodeName: nodes.${nodeName}.deploy.targetHost == null) nodeNames;
+      localNodeNames = lib.filter (nodeName: nodes.${nodeName}.meta.deploy.targetHost == null) nodeNames;
     in
     assert lib.assertMsg (
       lib.length localNodeNames <= 1
@@ -404,16 +407,16 @@ in
       let
         node = nodes.${nodeName};
       in
-      lib.optional (node.deploy.targetHost != null) {
+      lib.optional (node.meta.deploy.targetHost != null) {
         name = nodeName;
         command = lib.concatLines (
           [
             ". ${nixversePath}/share/nixverse/utils.sh"
-            "rsync_fs '${node.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
+            "rsync_fs '${node.meta.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
           ]
           ++ lib.optional (
-            node.os == "nixos"
-          ) "tmpfiles_fs '${node.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
+            node.meta.os == "nixos"
+          ) "tmpfiles_fs '${node.meta.deploy.targetHost}' '${userFlakeSourcePath}/build/nodes/${nodeName}/fs'"
         );
       }
     ) nodeNames;

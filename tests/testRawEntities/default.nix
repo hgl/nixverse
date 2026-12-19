@@ -5,179 +5,122 @@
   ...
 }:
 let
-  rawNodes = import ../../lib/load/rawNodes.nix {
-    inherit lib lib';
-    userFlakePath = userFlake.outPath;
+  outputs = lib'.load {
+    inputs = userFlake.inputs // {
+      self = userFlake;
+    };
+    flakePath = userFlake.outPath;
   };
-  group0 = { };
-  common = {
-    system = "x86_64-linux";
-    channel = "unstable";
-  };
+  inherit (outputs.nixverse) nodes;
+  summarize =
+    node:
+    {
+      inherit (node)
+        type
+        name
+        dir
+        path
+        privatePath
+        ;
+      parent = if node.parent == null then null else node.parent.name;
+      groups = lib.attrNames node.groups;
+    }
+    // lib.optionalAttrs (node.type == "group") {
+      children = lib.attrNames node.children;
+      descendants = lib.attrNames node.descendants;
+      hosts = lib.attrNames node.hosts;
+    };
 in
 {
-  rawNodes = {
-    expr = lib.mapAttrs (
-      nodeName: rawNode:
-      lib.removeAttrs rawNode [
-        "recursiveFoldChildNames"
-        "recursiveFoldParentNames"
-      ]
-    ) rawNodes;
+  nodes = {
+    expr = lib.mapAttrs (_: summarize) nodes;
     expected = {
       node0 = {
         type = "host";
         name = "node0";
-        createdByGroup = false;
+        dir = "nodes/node0";
         path = "${userFlake}/nodes/node0";
         privatePath = "${userFlake}/private/nodes/node0";
-        parentNames = [ "group0" ];
-        groupNames = [
-          "parentGroup0"
-          "group0"
-        ];
-        defs = [
-          {
-            loc = [ "group0" ];
-            file = "${userFlake}/nodes/parentGroup0/group.nix";
-            value = group0;
-          }
-          {
-            loc = [ "common" ];
-            file = "${userFlake}/nodes/group0/group.nix";
-            value = common;
-          }
-          {
-            loc = [ "node0" ];
-            file = "${userFlake}/nodes/group0/group.nix";
-            value = { };
-          }
-          {
-            loc = [ ];
-            file = "${userFlake}/nodes/node0/host.nix";
-            value = {
-              system = "x86_64-linux";
-              channel = "unstable";
-            };
-          }
-        ];
-      };
-      groupNode0 = {
-        type = "host";
-        name = "groupNode0";
-        createdByGroup = true;
-        path = "${userFlake}/nodes/group1/groupNode0";
-        privatePath = "${userFlake}/private/nodes/group1/groupNode0";
-        parentNames = [
-          "group0"
-          "group1"
-        ];
-        groupNames = [
-          "parentGroup0"
-          "group0"
-          "group1"
-        ];
-        defs = [
-          {
-            loc = [ "group0" ];
-            file = "${userFlake}/nodes/parentGroup0/group.nix";
-            value = group0;
-          }
-          {
-            loc = [ "common" ];
-            file = "${userFlake}/nodes/group0/group.nix";
-            value = common;
-          }
-          {
-            loc = [ "groupNode0" ];
-            file = "${userFlake}/nodes/group0/group.nix";
-            value = { };
-          }
-          {
-            loc = [ "groupNode0" ];
-            file = "${userFlake}/nodes/group1/group.nix";
-            value = { };
-          }
-        ];
-      };
-      group0 = {
-        type = "group";
-        name = "group0";
-        path = "${userFlake}/nodes/group0";
-        privatePath = "${userFlake}/private/nodes/group0";
-        childNames = [
-          "groupNode0"
-          "node0"
-        ];
-        descendantNames = [
-          "groupNode0"
-          "node0"
-        ];
-        hostNames = [
-          "groupNode0"
-          "node0"
-        ];
-        parentNames = [ "parentGroup0" ];
-        groupNames = [ "parentGroup0" ];
-      };
-      group1 = {
-        type = "group";
-        name = "group1";
-        path = "${userFlake}/nodes/group1";
-        privatePath = "${userFlake}/private/nodes/group1";
-        childNames = [
-          "groupNode0"
-          "node1priv"
-        ];
-        descendantNames = [
-          "groupNode0"
-          "node1priv"
-        ];
-        hostNames = [
-          "groupNode0"
-          "node1priv"
-        ];
-        parentNames = [ ];
-        groupNames = [ ];
+        parent = null;
+        groups = [ ];
       };
       parentGroup0 = {
         type = "group";
         name = "parentGroup0";
+        dir = "nodes/parentGroup0";
         path = "${userFlake}/nodes/parentGroup0";
         privatePath = "${userFlake}/private/nodes/parentGroup0";
-        childNames = [ "group0" ];
-        parentNames = [ ];
-        groupNames = [ ];
-        descendantNames = [
+        parent = null;
+        groups = [ ];
+        children = [ "group0" ];
+        descendants = [
           "group0"
-          "groupNode0"
-          "node0"
+          "subNode0"
         ];
-        hostNames = [
-          "groupNode0"
-          "node0"
+        hosts = [ "subNode0" ];
+      };
+      group0 = {
+        type = "group";
+        name = "group0";
+        dir = "nodes/parentGroup0/nodes/group0";
+        path = "${userFlake}/nodes/parentGroup0/nodes/group0";
+        privatePath = "${userFlake}/private/nodes/parentGroup0/nodes/group0";
+        parent = "parentGroup0";
+        groups = [ "parentGroup0" ];
+        children = [ "subNode0" ];
+        descendants = [ "subNode0" ];
+        hosts = [ "subNode0" ];
+      };
+      subNode0 = {
+        type = "host";
+        name = "subNode0";
+        dir = "nodes/parentGroup0/nodes/group0/nodes/subNode0";
+        path = "${userFlake}/nodes/parentGroup0/nodes/group0/nodes/subNode0";
+        privatePath = "${userFlake}/private/nodes/parentGroup0/nodes/group0/nodes/subNode0";
+        parent = "group0";
+        groups = [
+          "group0"
+          "parentGroup0"
         ];
+      };
+      group1 = {
+        type = "group";
+        name = "group1";
+        dir = "nodes/group1";
+        path = "${userFlake}/nodes/group1";
+        privatePath = "${userFlake}/private/nodes/group1";
+        parent = null;
+        groups = [ ];
+        children = [
+          "node1priv"
+          "privConfigHost"
+        ];
+        descendants = [
+          "node1priv"
+          "privConfigHost"
+        ];
+        hosts = [
+          "node1priv"
+          "privConfigHost"
+        ];
+      };
+      privConfigHost = {
+        type = "host";
+        name = "privConfigHost";
+        dir = "nodes/group1/nodes/privConfigHost";
+        path = "${userFlake}/nodes/group1/nodes/privConfigHost";
+        privatePath = "${userFlake}/private/nodes/group1/nodes/privConfigHost";
+        parent = "group1";
+        groups = [ "group1" ];
       };
       node1priv = {
         type = "host";
         name = "node1priv";
-        createdByGroup = false;
-        path = "${userFlake}/nodes/node1priv";
-        privatePath = "${userFlake}/private/nodes/node1priv";
-        parentNames = [ "group1" ];
-        groupNames = [ "group1" ];
-        defs = [
-          {
-            loc = [ "node1priv" ];
-            file = "${userFlake}/private/nodes/group1/group.nix";
-            value = { };
-          }
-          {
-            loc = [ ];
-            file = "${userFlake}/private/nodes/node1priv/host.nix";
-            value = { };
-          }
-        ];
+        dir = "nodes/group1/nodes/node1priv";
+        path = "${userFlake}/nodes/group1/nodes/node1priv";
+        privatePath = "${userFlake}/private/nodes/group1/nodes/node1priv";
+        parent = "group1";
+        groups = [ "group1" ];
       };
     };
   };

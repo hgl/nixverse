@@ -10,8 +10,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  # The hosts and groups, by name.
-  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
+  inherit (outputs.nixverse) nodes;
   updateHwCommand =
     nodeName:
     (builtins.head (
@@ -38,17 +37,23 @@ in
 {
   node0 = {
     expr = {
-      inherit (nodes.node0)
-        type
-        name
+      inherit (nodes.node0) type name;
+      inherit (nodes.node0.meta)
         os
         system
         channel
         foo
         ;
-      parents = {
-        group0 = nodes.node0.parents.group0.name;
+      deploy = {
+        inherit (nodes.node0.meta.deploy)
+          useSubstitutes
+          buildOnRemote
+          targetHost
+          sshOpts
+          ;
       };
+      parent = nodes.node0.parent.name;
+      groups = builtins.attrNames nodes.node0.groups;
     };
     expected = {
       type = "host";
@@ -62,39 +67,63 @@ in
         node0 = 1;
         node0priv = 1;
       };
-      parents = {
-        group0 = "group0";
+      deploy = {
+        useSubstitutes = false;
+        buildOnRemote = true;
+        targetHost = "root@node0.example";
+        sshOpts = [
+          "Sub0Opt=1"
+          "Group0Opt=1"
+          "RootOpt=1"
+        ];
       };
+      parent = "sub0";
+      groups = [
+        "group0"
+        "sub0"
+      ];
     };
   };
   group0 = {
     expr = {
-      inherit (nodes.group0) type name;
-      children = {
-        node0 = nodes.group0.children.node0.name;
-      };
+      inherit (nodes.group0) type name parent;
+      children = builtins.attrNames nodes.group0.children;
+      descendants = builtins.attrNames nodes.group0.descendants;
+      hosts = builtins.attrNames nodes.group0.hosts;
     };
     expected = {
       type = "group";
       name = "group0";
-      children = {
-        node0 = "node0";
-      };
+      parent = null;
+      children = [
+        "args"
+        "groupNode0"
+        "sub0"
+      ];
+      descendants = [
+        "args"
+        "groupNode0"
+        "node0"
+        "sub0"
+      ];
+      hosts = [
+        "args"
+        "groupNode0"
+        "node0"
+      ];
     };
   };
   groupNode0 = {
     expr = {
-      inherit (nodes.groupNode0)
-        type
-        name
+      inherit (nodes.groupNode0) type name;
+      inherit (nodes.groupNode0.meta)
         os
         system
         channel
         foo
         ;
-      parents = {
-        group0 = nodes.groupNode0.parents.group0.name;
-      };
+      sshOpts = nodes.groupNode0.meta.deploy.sshOpts;
+      parent = nodes.groupNode0.parent.name;
     };
     expected = {
       type = "host";
@@ -103,23 +132,20 @@ in
       system = "aarch64-darwin";
       channel = "foo";
       foo = {
-        group0 = 1;
-        group0priv = 1;
         groupNode0priv = 1;
       };
-      parents = {
-        group0 = "group0";
-      };
+      sshOpts = [ "OnlyThis=1" ];
+      parent = "group0";
     };
   };
   args = {
     expr = {
-      inherit (nodes.args.deploy) targetHost;
+      inherit (nodes.args.meta.deploy) targetHost;
       pkg = nodes.args.config.pkg;
       inherit (nodes.args.config) userNodePackages;
     };
     expected = {
-      targetHost = "1 baz 1 args x86_64-linux";
+      targetHost = "1 baz 1 args nixos x86_64-linux";
       pkg = "x86_64-linux";
       # Configurations get a node's packages, lib and `my`, as outputs do.
       userNodePackages = "true true true";

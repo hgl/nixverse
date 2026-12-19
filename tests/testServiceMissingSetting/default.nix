@@ -10,8 +10,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  # The hosts and groups, by name.
-  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
+  inherit (outputs.nixverse) nodes;
 in
 {
   missingSetting = {

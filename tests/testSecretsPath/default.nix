@@ -11,8 +11,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  # The hosts and groups, by name.
-  nodes = outputs.nixverse.nodes.hosts // outputs.nixverse.nodes.groups;
+  inherit (outputs.nixverse) nodes;
   sopsFile =
     node: file:
     let
@@ -37,7 +36,7 @@ in
     };
   };
   groupNode0 = {
-    expr = sopsFile nodes.groupNode0 "group0/groupNode0/secrets/default.yaml";
+    expr = sopsFile nodes.groupNode0 "group0/nodes/groupNode0/secrets/default.yaml";
     expected = {
       name = "groupNode0-secrets.yaml";
       inSource = false;

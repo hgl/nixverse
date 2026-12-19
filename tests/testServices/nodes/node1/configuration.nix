@@ -15,9 +15,9 @@ let
               lib.types.submodule { options.text = lib.mkOption { type = lib.types.str; }; }
             );
           };
-          config._module.args.my.nodes = {
-            current.name = "probe";
-            services.hello.roles.client.hosts.node1 = { };
+          config._module.args.my = {
+            node.name = "probe";
+            nodesBy.services.hello.roles.client.node1 = { };
           };
         }
       ];

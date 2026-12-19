@@ -5,8 +5,8 @@
   greeting = "hi";
   label = "custom";
   roles.server =
-    { service, ... }:
+    { my, ... }:
     {
-      environment.etc."${service.name}-extra".text = "extra for ${service.config.greeting}";
+      environment.etc."${my.service.name}-extra".text = "extra for ${my.service.config.greeting}";
     };
 }

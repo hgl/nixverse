@@ -206,6 +206,7 @@ let
           name: machine:
           {
             inherit name;
+            type = "host";
             config = machine;
           }
           // lib.optionalAttrs (dir != null) {
@@ -242,9 +243,8 @@ let
                             inherit inputs';
                             inherit (merged.value._module.args) pkgs;
                           };
-                          nodes = machineNodes // {
-                            current = machineNodes.hosts.${name};
-                          };
+                          node = machineNodes.nodes.${name};
+                          inherit (machineNodes) nodes nodesBy;
                         };
                       };
                     }
