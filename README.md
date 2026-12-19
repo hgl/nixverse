@@ -52,12 +52,12 @@ Let’s walk through some common tasks that Nixverse makes easier.
 
 ### Define and Deploy a Host
 
-A host is simply a single machine, defined by creating a `host.nix` file under a `nodes/<hostName>` directory. The `<hostName>` will serve as a handle to refer to the machine and the machine’s host name (which can be overridden in its configuration).
+A host is simply a single machine, defined by placing a `configuration.nix` file under a directory in `nodes/` (at any nesting depth, e.g. `nodes/<hostName>/configuration.nix`). The folder name `<hostName>` serves as a handle to refer to the machine and its default host name (which can be overridden in its configuration).
 
-Inside `host.nix`, specify the `system` (e.g. `x86_64-linux` or `aarch64-darwin`) and the `channel` to use. The `system` value sets `nixpkgs.hostPlatform`, and determines whether the machine uses NixOS or [nix-darwin](https://github.com/nix-darwin/nix-darwin). The `channel` value decides which flake inputs are made available to the host.
+Add a `meta.nix` file in the host's directory (or in any ancestor folder) to specify `system` (e.g. `x86_64-linux` or `aarch64-darwin`) and `channel`. The `system` value sets `nixpkgs.hostPlatform`, and determines whether the machine uses NixOS or [nix-darwin](https://github.com/nix-darwin/nix-darwin). The `channel` value decides which flake inputs are made available to the host.
 
 ```nix
-# nodes/hgl/host.nix
+# nodes/hgl/meta.nix
 {
   system = "x86_64-linux";
   channel = "unstable";
@@ -85,28 +85,37 @@ $ nixos-rebuild switch --flake '<path/to/flake>#hgl'
 
 ### Define and Deploy a Group of Nodes
 
-To define a group of machines, create a `group.nix` file under a `nodes/<groupName>` directory.
+A group is a directory under `nodes/` (or nested inside another group's `nodes/`) that contains child hosts or subgroups in its own `nodes/` subfolder. A group uses the exact same file layout as a host — `meta.nix`, `configuration.nix`, `users/`, `fs/`, etc. — and those files apply to all descendant hosts. Standard NixOS module priority rules (`lib.mkDefault`, `lib.mkOverride`, `lib.mkForce`) apply to `meta.nix` just as they do to `configuration.nix`.
 
 ```nix
-# nodes/cluster/group.nix
+# nodes/cluster/meta.nix
+{ lib, ... }:
 {
-  common = { lib, ... }: {
-    system = lib.mkDefault "x86_64-linux";
-    channel = lib.mkDefault "stable";
-  };
-  server1 = {};
-  server2 = {
-    channel = "unstable"
-  };
-  mac = {
-    system = "aarch64-darwin";
-  };
+  system = lib.mkDefault "x86_64-linux";
+  channel = lib.mkDefault "stable";
 }
+
+# nodes/cluster/nodes/server1/configuration.nix
+{ }
+
+# nodes/cluster/nodes/server2/meta.nix
+{
+  channel = "unstable";
+}
+
+# nodes/cluster/nodes/server2/configuration.nix
+{ }
+
+# nodes/cluster/nodes/mac/meta.nix
+{
+  system = "aarch64-darwin";
+}
+
+# nodes/cluster/nodes/mac/configuration.nix
+{ }
 ```
 
-This file must contain an attribute set, where each attribute represents a host or group with the same format as `host.nix`. The `common` attribute is special — its content is shared across other nodes (or groups) in this group.
-
-Notice the use of `lib.mkDefault`. The contents of `host.nix` and the attributes of `group.nix` are called meta configuration in Nixverse. These are actually special NixOS modules, so [the option priority rules](https://nixos.org/manual/nixos/stable/#sec-option-definitions-setting-priorities) apply. See [the reference for the available options](./doc/reference.md#meta-configuration).
+The contents of `meta.nix` files are called meta configuration in Nixverse. See [the reference for the available options](./doc/reference.md#special-node-meta-configuration-values).
 
 Add the relevant flake inputs so nodes can use the nixpkgs channel they specify:
 
@@ -125,25 +134,25 @@ Add the relevant flake inputs so nodes can use the nixpkgs channel they specify:
 
 The `-stable-nixos` and `-stable-darwin` suffixes are required. `stable` matches the host's `channel`, and `nixos`/`darwin` are inferred from the host's `system` value. The OS suffix is necessary because the stable nixpkgs channels are OS-specific.
 
-We then define a common configuration for the three machine, and let `mac` override some of it:
+We then define a shared configuration for the three machines in `nodes/cluster/configuration.nix`:
 
 ```nix
-# nodes/cluster/common/configuration.nix
+# nodes/cluster/configuration.nix
 { pkgs, my, ... }: {
-  boot.loader.grub.enable = my.nodes.current.os != "darwin";
-  services.openssh.enable = my.nodes.current.os != "darwin";
+  boot.loader.grub.enable = my.node.meta.os != "darwin";
+  services.openssh.enable = my.node.meta.os != "darwin";
 
   environment.systemPackages = [ pkgs.rsync ];
 }
 ```
 
 ```nix
-# nodes/cluster/mac/configuration.nix
+# nodes/cluster/nodes/mac/configuration.nix
 {
 }
 ```
 
-`my.nodes` is powerful. it lets you access meta and actual configurations (using `my.nodes.hosts.<name>.config`) of any node, and any group in `my.nodes.groups.<name>`. `my.nodes.current` refers to the current node. For example, from `server3`'s `configuration.nix`, you can access `server1`'s configuration via `my.nodes.hosts.server1.config.boot.loader.grub.enable`.
+`my.nodes` puts every host and group in one flat namespace (`my.nodes.<name>`), letting you access any host's meta (`my.nodes.server1.meta`) and configuration (`my.nodes.server1.config`), or any group (`my.nodes.cluster.hosts`). `my.node` refers to the current host, and `my.nodesBy` indexes hosts by role (`my.nodesBy.services.<name>.roles.<role>`), custom module (`my.nodesBy.modules.<name>`), or type (`my.nodesBy.hosts`, `my.nodesBy.groups`).
 
 You can now activate the three servers:
 
@@ -152,36 +161,29 @@ You can now activate the three servers:
 $ nixos-rebuild switch --flake <path/to/flake>#server1
 # On server2
 $ nixos-rebuild switch --flake <path/to/flake>#server2
-# On server3
-$ darwin-rebuild switch --flake <path/to/flake>#server2
+# On mac
+$ darwin-rebuild switch --flake <path/to/flake>#mac
 ```
 
 There is a problem though. In order to activate them like this, you need to copy the flake directory to each server and activate them locally. Thankfully, Nixverse defines a default [flake app](https://nix.dev/manual/nix/2.18/command-ref/new-cli/nix3-run#apps) that allows not only remote deployment, but also in parallel. We just need to specify each server's address:
 
 ```diff
-# nodes/cluster/group.nix
+# nodes/cluster/nodes/server1/meta.nix
++{
++  deploy.targetHost = "10.0.0.1";
++}
+
+# nodes/cluster/nodes/server2/meta.nix
 {
-  common = { lib, ... }: {
-    system = lib.mkDefault "x86_64-linux";
-    channel = lib.mkDefault "stable";
-  };
-  server1 = {
-+   deploy.targetHost = "10.0.0.1"
-  };
-  server2 = {
-    channel = "unstable"
-+   deploy.targetHost = "10.0.0.2"
-  };
-  mac = {
-    system = "aarch64-darwin";
-  };
+  channel = "unstable";
++ deploy.targetHost = "10.0.0.2";
 }
 ```
 
 Now run
 
 ```
-$ nix run . node deploy servers
+$ nix run . node deploy cluster
 ```
 
 Nixverse will use `nixos-rebuild` to deploy to `server1` and `server2` remotely and `darwin-rebuild` for `mac`, all in parallel.
@@ -203,34 +205,34 @@ You might expect these steps to take a long time, but as you’ll see, Nixverse 
 We first define the two groups:
 
 ```nix
-# nodes/servers/group.nix
+# nodes/servers/meta.nix
+{ lib, ... }:
 {
-  common = {
-    system = "x86_64-linux";
-    channel = "unstable";
-  };
-  server1 = {};
-  server2 = {};
+  system = lib.mkDefault "x86_64-linux";
+  channel = lib.mkDefault "unstable";
 }
 
-# nodes/servers/common/configuration.nix
+# nodes/servers/configuration.nix
 {
   boot.loader.grub.enable = true;
 }
+
+# nodes/servers/nodes/server1/configuration.nix
+{ }
+
+# nodes/servers/nodes/server2/configuration.nix
+{ }
 ```
 
 ```nix
-# nodes/routers/group.nix
+# nodes/routers/meta.nix
+{ lib, ... }:
 {
-  common = {
-    system = "x86_64-linux";
-    channel = "unstable";
-  };
-  router1 = {};
-  router2 = {};
+  system = lib.mkDefault "x86_64-linux";
+  channel = lib.mkDefault "unstable";
 }
 
-# nodes/routers/common/configuration.nix
+# nodes/routers/configuration.nix
 {
   boot.loader.systemd-boot.enable = true;
   services.pppd = {
@@ -241,23 +243,23 @@ We first define the two groups:
     '';
   };
 }
+
+# nodes/routers/nodes/router1/configuration.nix
+{ }
+
+# nodes/routers/nodes/router2/configuration.nix
+{ }
 ```
 
 For simplicity, each node shares its group’s configuration.
 
-We then add SSH access to all node by creating a `sshable` group that contains both the `servers` and `routers` groups:
+We then add SSH access to all nodes via `nodes/configuration.nix`:
 
 ```nix
-# nodes/sshable/group.nix
-{
-  servers = {};
-  routers = {};
-}
-
-# nodes/sshable/common/configuration.nix
+# nodes/configuration.nix
 {
   users.users.root = {
-    # Your public ssh key that is accepted by all specified groups
+    # Your public ssh key that is accepted by all nodes
     openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAA..." ];
   };
 
@@ -479,30 +481,18 @@ We are finally done! To install NixOS on each machine, they need to first boot t
 
 As a final step, we need to tell Nixverse the address of each machine to install:
 
-```diff
-# nodes/servers/group.nix
-{
-  common = ...
-  server1 = {
-+   install.targetHost = "root@1.1.1.1";
-  };
-  server2 = {
-+   install.targetHost = "root@2.2.2.2";
-  };
-}
-```
+```nix
+# nodes/servers/server1/meta.nix
+{ install.targetHost = "root@1.1.1.1"; }
 
-```diff
-# nodes/routers/group.nix
-{
-  common = ...
-  router1 = {
-+   install.targetHost = "root@3.3.3.3";
-  };
-  router2 = {
-+   install.targetHost = "root@4.4.4.4";
-  };
-}
+# nodes/servers/server2/meta.nix
+{ install.targetHost = "root@2.2.2.2"; }
+
+# nodes/routers/router1/meta.nix
+{ install.targetHost = "root@3.3.3.3"; }
+
+# nodes/routers/router2/meta.nix
+{ install.targetHost = "root@4.4.4.4"; }
 ```
 
 Notice we use `install.targetHost` this time. That address is for installing specifically, and `root` is also explicit specified.
@@ -524,20 +514,23 @@ A typical Nixverse-managed flake looks like this:
 ```
 your-flake/
 ├─ nodes/
+│  ├─ meta.nix
+│  ├─ configuration.nix
 │  ├─ your-host-name/
-│  │  ├─ host.nix
+│  │  ├─ meta.nix
 │  │  ├─ configuration.nix
 │  │  └─ users/
 │  │     └─ your-user-name/
 │  │        └─ home.nix
 │  ├─ your-group-name/
-│  │  ├─ group.nix
-│  │  ├─ common/
-│  │  │  ├─ configuration.nix
-│  │  │  └─ users/
-│  │  └─ your-subnode-name/
-│  │     ├─ configuration.nix
-│  │     └─ users/
+│  │  ├─ meta.nix
+│  │  ├─ configuration.nix
+│  │  ├─ users/
+│  │  └─ nodes/
+│  │     └─ your-subnode-name/
+│  │        ├─ meta.nix
+│  │        ├─ configuration.nix
+│  │        └─ users/
 ├─ lib/
 ├─ outputs/
 │  ├─ flake/
@@ -569,11 +562,9 @@ your-flake/
 └─ flake.lock
 ```
 
-- **nodes**: hosts and groups, one in each sub-directory
-  - **host.nix**: defines the OS (e.g., NixOS or Darwin), nixpkgs channel, etc. for a host
-  - **group.nix**: similar to **host.nix**, defines child hosts or groups en masse
-  - **common**: common configurations for sub-nodes in a group
-  - **configuration.nix**: NixOS or nix-darwin configuration
+- **nodes**: hosts and arbitrarily nested groups, one per folder (groups put child hosts/groups in a `nodes/` subfolder; hosts have `configuration.nix` without child nodes)
+  - **meta.nix**: NixOS module defining `system`, `channel`, `deploy`, `install`, `users`, etc.; cascades down groups using standard module priorities (`lib.mkDefault`, `lib.mkOverride`, `lib.mkForce`)
+  - **configuration.nix**: NixOS or nix-darwin configuration (shared by descendant hosts when placed in a group or `nodes/`)
   - **home.nix**: [Home Manager](https://github.com/nix-community/home-manager) configuration
 - **lib**: custom lib functions
 - **outputs**: custom flake outputs; files under `flake/` define top-level outputs, and files under `perSystem/` define system-indexed outputs for the systems passed to `nixverse.lib.load`

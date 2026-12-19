@@ -124,10 +124,13 @@ Everything Nixverse provides from your flake comes in one argument, `my`, in eve
 | `my.lib`          | The [custom lib](#defining-custom-lib-functions).                                                | Everything                                                                                |
 | `my.inputs'`      | The flake inputs, adapted (see [`channel` and `my.inputs'`](#channel-and-myinputs)).             | Meta configurations, configurations, home manager configurations, packages, per-system outputs, tests |
 | `my.inputs`       | The flake inputs, as they are in `flake.nix`.                                                    | Lib files, services, `secrets.nix`, flake outputs                                         |
-| `my.nodes`        | The nodes and groups (see [`my.nodes`](#mynodes)).                                               | Meta configurations, configurations, home manager configurations, `secrets.nix`, outputs  |
+| `my.node`         | The current host (with `my.node.meta`, `my.node.config`, `my.node.modules`, `my.node.services`). | Meta configurations, configurations, home manager configurations, VM test machines        |
+| `my.nodes`        | Every host and group, by name (`my.nodes.<name>`).                                               | Meta configurations, configurations, home manager configurations, `secrets.nix`, outputs, VM test machines |
+| `my.nodesBy`      | Dynamic node indexes: `hosts`, `groups`, `services.<name>.roles.<role>`, `modules.<name>`.       | Meta configurations, configurations, home manager configurations, `secrets.nix`, outputs, VM test machines |
 | `my.pkgs`         | The [custom packages](#defining-custom-packages).                                                | Configurations, home manager configurations, packages, per-system outputs, tests          |
 | `my.modules`      | The [custom modules](#defining-custom-modules).                                                  | Configurations, home manager configurations, tests                                        |
 | `my.services`     | The [services](#defining-services).                                                              | Configurations, tests                                                                     |
+| `my.service`      | The current service (`name`, `config`, `nodes`), inside a role module.                           | Service role modules                                                                      |
 | `my.privatePath`  | The path of the [private directory](#private-configurations-and-secrets), if there is one.       | Configurations, tests                                                                     |
 | `my.outputs'`     | The flake's outputs, with those of the system.                                                   | Per-system outputs                                                                        |
 | `my.outputs`      | The flake's outputs.                                                                             | Flake outputs                                                                             |
@@ -137,46 +140,33 @@ The prime tells the adapted from the plain. `my.inputs'` is filtered and renamed
 
 In a configuration, `my.pkgs` is built with the configuration's own nixpkgs, so its `imports` must not depend on `my.pkgs`, or evaluation fails with infinite recursion.
 
-### `my.nodes`
+### `my.nodes`, `my.node` and `my.nodesBy`
 
-A node's meta configuration can be accessed in both `node.nix` and its configuration files from `my.nodes`:
+A host's meta configuration lives at `node.meta` and can be accessed in both `meta.nix` and its configuration files from `my.node` and `my.nodes`:
 
 ```nix
-# nodes/hgl/node.nix
-{ my }: {
-  os = "nixos";
-  channel = "unstable";
-  dhcpRange = {
-    start = 100;
-    end = my.nodes.current.dhcpRange.start + 150;
-  };
+# nodes/hgl/meta.nix
+{ lib, ... }: {
+  system = lib.mkDefault "x86_64-linux";
+  channel = lib.mkDefault "unstable";
+  deploy.sshOpts = [ "ServerAliveInterval=30" ];
 }
 ```
 
-```nix
-# nodes/hgl/configuration.nix
-{ my, ... }: {
-  services.dnsmasq.settings =
-    let inhert (my.nodes.current.dhcpRange) start end; in
-    {
-      dhcp-range = "192.168.1.${start},192.168.1.${end}"
-    };
-}
-```
+`my.node`, `my.nodes`, and `my.nodesBy` provide:
 
-`my.nodes` has:
+| Attribute                                       | Description                                                                   |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `my.node`                                       | The current host (with `meta`, `config`, `parent`, `groups`, `modules`, `services`). |
+| `my.nodes.<name>`                               | Every host and group, by name, like `my.nodes.hgl` or `my.nodes.routers`.     |
+| `my.nodesBy.hosts.<name>`                       | Every host, by name.                                                          |
+| `my.nodesBy.groups.<name>`                      | Every [group](#defining-groups), by name.                                     |
+| `my.nodesBy.services.<name>.roles.<role>`       | The hosts playing a role of a [service](#defining-services), by name.         |
+| `my.nodesBy.modules.<name>`                     | The hosts importing a [custom module](#defining-custom-modules), by name.     |
 
-| Attribute                                  | Description                                                                 |
-| ------------------------------------------ | --------------------------------------------------------------------------- |
-| `my.nodes.current`                            | The current node.                                                           |
-| `my.nodes.hosts.<name>`                       | Each node, like `my.nodes.hosts.hgl`.                                          |
-| `my.nodes.groups.<name>`                      | Each [group](#defining-groups).                                             |
-| `my.nodes.services.<name>.roles.<role>.hosts` | The nodes playing a role of a [service](#defining-services), by name.        |
-| `my.nodes.modules.<name>.hosts`               | The nodes importing a [custom module](#defining-custom-modules), by name.    |
+Which hosts play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodesBy.services`, `my.nodesBy.modules`, `my.node.services`, `my.node.modules`, or `my.service.nodes`, or evaluation fails with infinite recursion.
 
-Which nodes play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodes.services` or `my.nodes.modules`, or evaluation fails with infinite recursion.
-
-Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `my.nodes.hosts.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
+Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `my.nodes.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
 
 ### Special Node Meta Configuration Values
 
@@ -738,30 +728,31 @@ Like a NixOS system from `nixosSystem`, `my.services.<name>` is the service's ev
 
 ### Roles
 
-A role is a module for a node, with the service as the `service` argument:
+A role is a module for a node, with the service in `my.service` alongside the host's usual `my` attributes:
 
 | Attribute                | Description                                                       |
 | ------------------------ | ----------------------------------------------------------------- |
-| `service.name`           | The service's key in `my.services`, as in `my.nodes.services.<name>`.  |
-| `service.config`         | Its configuration: its settings, such as `service.config.domains`, and its roles' modules in `roles`. It's also what nodes get as `my.services.<name>.config`. |
+| `my.service.name`        | The service's key in `my.services`, as in `my.nodesBy.services.<name>`. |
+| `my.service.config`      | Its configuration: its settings, such as `my.service.config.domains`, and its roles' modules in `roles`. It's also what nodes get as `my.services.<name>.config`. |
+| `my.service.nodes`       | The hosts playing each of the service's roles, by role name (shorthand for `my.nodesBy.services.<name>.roles`). |
 
-The nodes playing each role are in `my.nodes.services.<name>.roles.<role>.hosts`, like every node's (see [`my.nodes`](#mynodes)):
+The nodes playing each role are in `my.service.nodes.<role>` (or `my.nodesBy.services.<name>.roles.<role>`):
 
 ```nix
 # services/wordpress/app.nix
-{ lib, my, service, ... }:
+{ my, ... }:
 let
-  dbIsLocal = my.nodes.services.${service.name}.roles.db.hosts ? ${my.nodes.current.name};
+  dbIsLocal = my.service.nodes.db ? ${my.node.name};
 in
 {
-  services.phpfpm.pools."wordpress-${service.config.name}".user = service.config.user;
+  services.phpfpm.pools."wordpress-${my.service.config.name}".user = my.service.config.user;
   # ...
 }
 ```
 
-Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `service.config.name` so that they don't collide.
+Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `my.service.config.name` so that they don't collide.
 
-Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `my.nodes.services` finds the nodes playing it, so a role's `imports` must not depend on `my.nodes.services`. Only the role file itself gets the `service` argument, not the files it imports.
+Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `my.nodesBy.services` finds the nodes playing it, so a role's `imports` must not depend on `my.nodesBy.services` or `my.service.nodes`. Only the role file itself gets `my.service`, not the files it imports.
 
 ## Defining Tests
 
@@ -789,7 +780,7 @@ Both get these arguments besides nixpkgs' own:
 
 - `my`, with `my.pkgs`, `my.lib`, `my.inputs'`, `my.modules`, `my.services` and `my.privatePath`: as in a node's configuration on the system
 
-The machines of a NixOS VM test get the same `my` too, like a node's configuration, with `my.pkgs` built with the machine's nixpkgs, and `my.nodes` like a node's, with the test's machines as the nodes: `my.nodes.hosts.<machine>` has the machine's `name` and `config`, `my.nodes.current` is the machine itself, and `my.nodes.services` and `my.nodes.modules` tell what the machines import, from their module graphs. So a role finds the machines playing the service's other roles as it would find nodes. If the test is a directory, a machine's files are in its `nodes/<machine>` directory, available as `path` and `privatePath`, like a node's. The test's own `nodes`, like `nodes.server = { ... }`, still defines its machines.
+The machines of a NixOS VM test get the same `my` too, like a node's configuration, with `my.pkgs` built with the machine's nixpkgs, and `my.node`, `my.nodes` and `my.nodesBy` like a host's, with the test's machines as the hosts: `my.nodes.<machine>` has the machine's `name`, `config`, `modules` and `services`, `my.node` is the machine itself, and `my.nodesBy.services` and `my.nodesBy.modules` tell what the machines import, from their module graphs. So a role finds the machines playing the service's other roles as it would find nodes. If the test is a directory, a machine's files are in its `nodes/<machine>` directory, available as `path` and `privatePath`, like a node's. The test's own `nodes`, like `nodes.server = { ... }`, still defines its machines.
 
 A test called like a package also gets:
 
@@ -871,23 +862,21 @@ The above files can co-exist, and they are all auto-imported. Nixverse will also
 By default, a profile is applied to the user of the same name. To share a profile among nodes that use different user names, set `users.<profile>.name` in the node's meta configuration:
 
 ```nix
-# nodes/pcs/group.nix
+# nodes/pcs/meta.nix
+{ lib, ... }:
 {
-  common =
-    { lib, ... }:
-    {
-      users.main.name = lib.mkDefault "alice";
-    };
-  laptop = { };
-  work-laptop = {
-    users.main.name = "alice.smith";
-  };
+  users.main.name = lib.mkDefault "alice";
+}
+
+# nodes/pcs/nodes/work-laptop/meta.nix
+{
+  users.main.name = "alice.smith";
 }
 ```
 
-`nodes/pcs/common/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `my.nodes.current.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${my.nodes.current.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
+`nodes/pcs/users/main/home.nix` is now applied to `alice` on `laptop` and to `alice.smith` on `work-laptop`. Use `my.node.meta.users.main.name` in system configurations to refer to the user name, e.g., `users.users.${my.node.meta.users.main.name}.shell = pkgs.fish;`. Set `users.<profile>.enable = false` to not apply a profile on a node. Two profiles mapping to the same user name on a node is an error.
 
-`my.lib`, `my.nodes`, `my.inputs'` and `my.pkgs` are available to the home manager configuration too. And `my.modules` contains the modules defined in `modules/home` (see above), the bundles' included.
+`my.lib`, `my.node`, `my.nodes`, `my.nodesBy`, `my.inputs'` and `my.pkgs` are available to the home manager configuration too. And `my.modules` contains the modules defined in `modules/home` (see above), the bundles' included.
 
 ## Secrets Management
 
@@ -963,7 +952,7 @@ Then assign it to the nodes using it in a `secrets.nix` file next to `secrets.ya
 }
 ```
 
-`secrets.nix` is optional. It's either an attribute set, or a function returning one, taking `lib` and `my`, with `my.lib`, `my.inputs`, `my.nodes` and `my.secrets`. The attribute set is deeply merged over the content of `secrets.yaml`, and `my.secrets` is the merged result. The nodes' files are regenerated the next time you run `nixverse secrets edit`, or deploy, build or install the nodes.
+`secrets.nix` is optional. It's either an attribute set, or a function returning one, taking `lib` and `my`, with `my.lib`, `my.inputs`, `my.nodes`, `my.nodesBy` and `my.secrets`. The attribute set is deeply merged over the content of `secrets.yaml`, and `my.secrets` is the merged result. The nodes' files are regenerated the next time you run `nixverse secrets edit`, or deploy, build or install the nodes.
 
 ### Encrypting and Decrypting Files
 
