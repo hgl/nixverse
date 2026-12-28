@@ -22,7 +22,7 @@
 {
   lib,
   userServices,
-  getUserModules,
+  userModules,
 }:
 {
   hosts,
@@ -49,9 +49,9 @@ let
       _: true
     )
   ) modulesOf;
-  modulesByType = map getUserModules [
-    "nixos"
-    "darwin"
+  modulesByType = [
+    userModules.nixos
+    userModules.darwin
   ];
   moduleFiles = lib.mapAttrs (
     name: _: lib.unique (lib.concatMap (modules: modules.${name}.imports or [ ]) modulesByType)

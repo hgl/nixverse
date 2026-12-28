@@ -22,7 +22,7 @@
   userFlakePath,
   userBundleNames,
   userLib,
-  getUserModules,
+  userModules,
   userServices,
   getUserPkgs,
 }:
@@ -31,7 +31,7 @@ let
     inherit
       lib
       userServices
-      getUserModules
+      userModules
       ;
   };
   moduleTypes = [
@@ -156,7 +156,7 @@ let
       inherit inputs';
     };
     inherit inputs';
-    modules = getUserModules os;
+    modules = userModules.${os};
     services = userServices;
   }
   // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {

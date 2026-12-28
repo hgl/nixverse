@@ -5,7 +5,7 @@
   userLib,
   getUserPkgs,
   getUserInputs,
-  getUserModules,
+  userModules,
   userServices,
   userNodes,
   rawNode,
@@ -35,7 +35,7 @@ let
   my =
     metaMy
     // {
-      modules = getUserModules os;
+      modules = userModules.${os};
       services = userServices;
       pkgs = getUserPkgs {
         inherit inputs';
@@ -174,7 +174,7 @@ let
                   ;
                 moduleType = "home";
               };
-              modules = getUserModules "home";
+              modules = userModules.home;
             };
           };
           users = lib.mapAttrs' (

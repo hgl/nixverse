@@ -7,7 +7,7 @@
   userFlakePath,
   userLib,
   getUserInputs,
-  getUserModules,
+  userModules,
   getUserPkgs,
   userServices,
 }:
@@ -122,7 +122,7 @@ let
     inherit
       lib
       userServices
-      getUserModules
+      userModules
       ;
   };
   hosts = lib.mapAttrs (
@@ -133,7 +133,7 @@ let
         lib'
         userFlakePath
         userLib
-        getUserModules
+        userModules
         getUserPkgs
         userServices
         rawNode

@@ -78,8 +78,8 @@ let
       genUserPathAttrs
       ;
   };
-  # The custom modules of a type (`nixos`, `darwin` or `home`).
-  getUserModules = import ./getUserModules.nix {
+  # The custom modules, by type (`nixos`, `darwin` or `home`).
+  userModules = import ./userModules.nix {
     inherit
       lib
       userFlakePath
@@ -101,7 +101,7 @@ let
       userFlakePath
       userBundleNames
       userLib
-      getUserModules
+      userModules
       userServices
       getUserPkgs
       ;
@@ -113,7 +113,7 @@ let
       userFlakePath
       userLib
       getUserInputs
-      getUserModules
+      userModules
       getUserPkgs
       userServices
       ;

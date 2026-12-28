@@ -6,7 +6,7 @@
 }:
 let
   userFlakePath = userFlake.outPath;
-  getUserModules = import ../../lib/load/getUserModules.nix {
+  userModules = import ../../lib/load/userModules.nix {
     inherit lib userFlakePath;
     genUserPathAttrs = import ../../lib/load/genUserPathAttrs.nix {
       inherit lib lib' userFlakePath;
@@ -18,10 +18,10 @@ in
 {
   osModules = {
     expr = {
-      nixosOsOnly = (evalModule (getUserModules "nixos").osOnly).osOnly;
-      darwinOsOnly = (evalModule (getUserModules "darwin").osOnly).osOnly;
-      nixosOverridden = (evalModule (getUserModules "nixos").overridden).overridden;
-      darwinOverridden = (evalModule (getUserModules "darwin").overridden).overridden;
+      nixosOsOnly = (evalModule userModules.nixos.osOnly).osOnly;
+      darwinOsOnly = (evalModule userModules.darwin.osOnly).osOnly;
+      nixosOverridden = (evalModule userModules.nixos.overridden).overridden;
+      darwinOverridden = (evalModule userModules.darwin.overridden).overridden;
     };
     expected = {
       nixosOsOnly = "os";
