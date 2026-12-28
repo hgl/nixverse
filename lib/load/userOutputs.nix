@@ -122,11 +122,9 @@ let
       system:
       let
         pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
-        os = if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "nixos";
         inputs' = getUserInputs {
-          inherit system os;
+          inherit system;
           channel = "unstable";
-          moduleType = os;
         };
         my = {
           lib = userLib;
@@ -206,9 +204,8 @@ let
         tests = getUserTests {
           inherit system os pkgs;
           inputs' = getUserInputs {
-            inherit system os;
+            inherit system;
             channel = "unstable";
-            moduleType = os;
           };
         };
         systemChecks = userChecks.${system} or { };

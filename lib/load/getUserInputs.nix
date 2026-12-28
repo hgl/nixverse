@@ -2,13 +2,17 @@
   lib,
   inputs,
 }:
+let
+  getOS = system: if lib.hasSuffix "-darwin" system then "darwin" else "nixos";
+in
 {
   system,
   channel,
-  os,
-  moduleType,
+  # Which of the inputs' modules to get: nixos, darwin or home.
+  moduleType ? getOS system,
 }:
 let
+  os = getOS system;
   userFlakeInputs = lib.concatMapAttrs (
     name: rawInput:
     let

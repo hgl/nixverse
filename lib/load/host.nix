@@ -88,12 +88,7 @@ let
       ]
     );
   inputs' = getUserInputs {
-    inherit
-      system
-      channel
-      os
-      ;
-    moduleType = os;
+    inherit system channel;
   };
   baseModule =
     {
@@ -167,11 +162,7 @@ let
                 nodesBy
                 ;
               inputs' = getUserInputs {
-                inherit
-                  system
-                  channel
-                  os
-                  ;
+                inherit system channel;
                 moduleType = "home";
               };
               modules = userModules.home;
