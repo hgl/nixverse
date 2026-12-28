@@ -15,8 +15,6 @@
     rootModule = lib.attrNames my.nodesBy.modules.rootModule;
     privateModule = lib.attrNames my.nodesBy.modules.privateModule;
     pairServer = lib.attrNames my.nodesBy.services.pair.roles.server;
-    node0Modules = lib.attrNames my.nodes.node0.modules;
-    node0Services = my.nodes.node0.services;
-    node1Services = my.node.services;
+    node0Modules = lib.attrNames (lib.filterAttrs (_: hosts: hosts ? node0) my.nodesBy.modules);
   };
 }

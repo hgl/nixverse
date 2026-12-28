@@ -7,20 +7,16 @@
 #   my.nodesBy.services.<name>.roles.<role>       the hosts playing a role
 #   my.nodesBy.modules.<name>                     the hosts importing a module
 #
-# Each host also gets:
-#
-#   node.modules.<name>                           true if the host imports it
-#   node.services.<name>.roles.<role>             true if the host plays it
-#
 # with `my.node`, the host itself, added for each host. NixOS tests get the
 # same for their machines, as hosts.
 #
-# Which hosts play a role or import a module comes from their module graphs:
-# a role is imported under its key (see userServices), and a module is its
+# Which hosts play a role or import a module comes from their module graphs: a
+# role is imported under its key (see userServices), and a module is its
 # files. Collecting a graph only reads imports, so a host's imports must not
 # depend on these.
 {
   lib,
+  lib',
   userServices,
   userModules,
 }:
@@ -31,78 +27,49 @@
   graphs,
 }:
 let
-  collect = lib.concatMap (
-    module: lib.optionals (!module.disabled) ([ module ] ++ collect module.imports)
-  );
-  modulesOf = lib.mapAttrs (_: collect) graphs;
-  # Attribute names can't refer to the store, and keys and files are only
-  # compared.
-  keysOf = lib.mapAttrs (
-    _: modules:
-    lib.genAttrs (map (module: builtins.unsafeDiscardStringContext (toString module.key)) modules) (
-      _: true
-    )
-  ) modulesOf;
-  filesOf = lib.mapAttrs (
-    _: modules:
-    lib.genAttrs (map (module: builtins.unsafeDiscardStringContext (toString module.file)) modules) (
-      _: true
-    )
-  ) modulesOf;
-  modulesByType = [
+  # The keys and files of each host's modules. Attribute names can't refer to
+  # the store, and keys and files are only compared.
+  nodeModuleKeys = lib.mapAttrs (
+    _:
+    lib'.concatMapModuleGraphToAttrs (module: {
+      ${builtins.unsafeDiscardStringContext (toString module.key)} = true;
+    })
+  ) graphs;
+  nodeModuleFiles = lib.mapAttrs (
+    _:
+    lib'.concatMapModuleGraphToAttrs (module: {
+      ${builtins.unsafeDiscardStringContext (toString module.file)} = true;
+    })
+  ) graphs;
+  # The files of each custom module, nixos or darwin. A module in
+  # `modules/os` is both, with the same files.
+  allModuleFiles = lib.zipAttrsWith (_: modules: lib.unique (lib.concatMap (m: m.imports) modules)) [
     userModules.nixos
     userModules.darwin
   ];
-  moduleFiles = lib.mapAttrs (
-    name: _: lib.unique (lib.concatMap (modules: modules.${name}.imports or [ ]) modulesByType)
-  ) (lib.foldl' (acc: modules: acc // modules) { } modulesByType);
-  enrichedHosts = lib.mapAttrs (
-    hostName: host:
-    host
-    // {
-      modules = lib.concatMapAttrs (
-        moduleName: files:
-        lib.optionalAttrs
-          (lib.any (file: filesOf.${hostName} ? ${builtins.unsafeDiscardStringContext (toString file)}) files)
-          {
-            ${moduleName} = true;
-          }
-      ) moduleFiles;
-      services = lib.concatMapAttrs (
-        serviceName: service:
-        let
-          roles = lib.concatMapAttrs (
-            role: _:
-            lib.optionalAttrs (keysOf.${hostName} ? "nixverse-service:${serviceName}:${role}") {
-              ${role} = true;
-            }
-          ) service.config.roles;
-        in
-        lib.optionalAttrs (roles != { }) {
-          ${serviceName} = {
-            inherit roles;
-          };
-        }
-      ) userServices;
-    }
-  ) hosts;
-  hostsWhere = has: lib.filterAttrs (name: _: has name) enrichedHosts;
+  # The hosts playing a service's role.
+  filterHostsByServiceRole =
+    name: role:
+    lib.filterAttrs (
+      hostName: _: nodeModuleKeys.${hostName} ? "nixverse:service:${name}:${role}"
+    ) hosts;
+  # The hosts importing any of the files.
+  filterHostsByModuleFiles =
+    files:
+    lib.filterAttrs (
+      hostName: _:
+      lib.any (
+        file: nodeModuleFiles.${hostName} ? ${builtins.unsafeDiscardStringContext (toString file)}
+      ) files
+    ) hosts;
 in
 {
-  nodes = enrichedHosts // groups;
+  nodes = hosts // groups;
   nodesBy = {
-    hosts = enrichedHosts;
-    inherit groups;
+    inherit hosts groups;
     services = lib.mapAttrs (name: service: {
-      roles = lib.mapAttrs (
-        role: _: hostsWhere (host: keysOf.${host} ? "nixverse-service:${name}:${role}")
-      ) service.config.roles;
+      roles = lib.mapAttrs (role: _: filterHostsByServiceRole name role) service.config.roles;
     }) userServices;
-    modules = lib.mapAttrs (
-      _: files:
-      hostsWhere (
-        host: lib.any (file: filesOf.${host} ? ${builtins.unsafeDiscardStringContext (toString file)}) files
-      )
-    ) moduleFiles;
+    modules = lib.mapAttrs (_: filterHostsByModuleFiles) allModuleFiles;
   };
 }

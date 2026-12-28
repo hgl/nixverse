@@ -124,7 +124,7 @@ Everything Nixverse provides from your flake comes in one argument, `my`, in eve
 | `my.lib`          | The [custom lib](#defining-custom-lib-functions).                                                | Everything                                                                                |
 | `my.inputs'`      | The flake inputs, adapted (see [`channel` and `my.inputs'`](#channel-and-myinputs)).             | Meta configurations, configurations, home manager configurations, packages, per-system outputs, tests |
 | `my.inputs`       | The flake inputs, as they are in `flake.nix`.                                                    | Lib files, services, `secrets.nix`, flake outputs                                         |
-| `my.node`         | The current host (with `my.node.meta`, `my.node.config`, `my.node.modules`, `my.node.services`). | Meta configurations, configurations, home manager configurations, VM test machines        |
+| `my.node`         | The current host (with `my.node.meta`, `my.node.config`).                                        | Meta configurations, configurations, home manager configurations, VM test machines        |
 | `my.nodes`        | Every host and group, by name (`my.nodes.<name>`).                                               | Meta configurations, configurations, home manager configurations, `secrets.nix`, outputs, VM test machines |
 | `my.nodesBy`      | Dynamic node indexes: `hosts`, `groups`, `services.<name>.roles.<role>`, `modules.<name>`.       | Meta configurations, configurations, home manager configurations, `secrets.nix`, outputs, VM test machines |
 | `my.pkgs`         | The [custom packages](#defining-custom-packages).                                                | Configurations, home manager configurations, packages, per-system outputs, tests          |
@@ -157,14 +157,14 @@ A host's meta configuration lives at `node.meta` and can be accessed in both `me
 
 | Attribute                                       | Description                                                                   |
 | ----------------------------------------------- | ----------------------------------------------------------------------------- |
-| `my.node`                                       | The current host (with `meta`, `config`, `parent`, `groups`, `modules`, `services`). |
+| `my.node`                                       | The current host (with `meta`, `config`, `parent`, `groups`). |
 | `my.nodes.<name>`                               | Every host and group, by name, like `my.nodes.hgl` or `my.nodes.routers`.     |
 | `my.nodesBy.hosts.<name>`                       | Every host, by name.                                                          |
 | `my.nodesBy.groups.<name>`                      | Every [group](#defining-groups), by name.                                     |
 | `my.nodesBy.services.<name>.roles.<role>`       | The hosts playing a role of a [service](#defining-services), by name.         |
 | `my.nodesBy.modules.<name>`                     | The hosts importing a [custom module](#defining-custom-modules), by name.     |
 
-Which hosts play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodesBy.services`, `my.nodesBy.modules`, `my.node.services`, `my.node.modules`, or `my.service.nodes`, or evaluation fails with infinite recursion.
+Which hosts play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodesBy.services`, `my.nodesBy.modules`, or `my.service.nodes`, or evaluation fails with infinite recursion.
 
 Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `my.nodes.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
 
@@ -752,7 +752,7 @@ in
 
 Two services built on the same service can run on the same node, since each role is imported for its own service. Name what a role creates after `my.service.config.name` so that they don't collide.
 
-Each role is imported under a key of its own, `nixverse-service:<name>:<role>`, which is how `my.nodesBy.services` finds the nodes playing it, so a role's `imports` must not depend on `my.nodesBy.services` or `my.service.nodes`. Only the role file itself gets `my.service`, not the files it imports.
+Each role is imported under a key of its own, `nixverse:service:<name>:<role>`, which is how `my.nodesBy.services` finds the nodes playing it, so a role's `imports` must not depend on `my.nodesBy.services` or `my.service.nodes`. Only the role file itself gets `my.service`, not the files it imports.
 
 ## Defining Tests
 

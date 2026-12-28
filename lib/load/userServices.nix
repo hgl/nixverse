@@ -23,7 +23,7 @@
 #                       (from `my.nodesBy.services.<name>.roles`)
 #
 # Each role is imported under a key unique to its service and role,
-# nixverse-service:<name>:<role>, which is how `my.nodesBy.services` finds the
+# nixverse:service:<name>:<role>, which is how `my.nodesBy.services` finds the
 # nodes playing it, in their module graphs (see mkNodes).
 {
   lib,
@@ -53,7 +53,7 @@ let
               role = lib.last loc;
             in
             {
-              key = "nixverse-service:${name}:${role}";
+              key = "nixverse:service:${name}:${role}";
               _file = "${path}#roles.${role}";
               imports = map (withService service role) defs;
             };

@@ -74,12 +74,6 @@ in
         "publicOnlyModule"
         "rootModule"
       ];
-      node0Services = {
-        pair.roles.server = true;
-      };
-      node1Services = {
-        pair.roles.client = true;
-      };
     };
   };
   services = {

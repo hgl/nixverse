@@ -30,6 +30,7 @@ let
   mkNodes = import ./mkNodes.nix {
     inherit
       lib
+      lib'
       userServices
       userModules
       ;

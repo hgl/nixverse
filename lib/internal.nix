@@ -271,4 +271,27 @@
         )
       ) dirs
     );
+
+  /**
+    Applies a function returning an attribute set to each module a module
+    graph imports, like the `graph` of a configuration, and merges the
+    results, like `lib.concatMapAttrs`. Disabled modules and their imports
+    are left out.
+
+    # Type
+
+    ```
+    concatMapModuleGraphToAttrs :: (Module -> AttrSet) -> [Module] -> AttrSet
+    ```
+  */
+  concatMapModuleGraphToAttrs =
+    f:
+    let
+      # Merged at once rather than one after another, which would copy the
+      # growing set for each of a system's thousands of modules.
+      results = lib.concatMap (
+        module: lib.optionals (!module.disabled) ([ (f module) ] ++ results module.imports)
+      );
+    in
+    graph: lib.mergeAttrsList (results graph);
 }
