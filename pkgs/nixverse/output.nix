@@ -12,7 +12,7 @@ let
     node: if node.parent == null then [ ] else [ node.parent.dir ] ++ ancestorsDesc node.parent;
 in
 {
-  getNodeNames =
+  getHostNames =
     nodeNames:
     lib.attrNames (
       lib.mergeAttrsList (

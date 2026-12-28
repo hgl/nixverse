@@ -128,7 +128,7 @@ cmd_node_install() {
 let
   inherit (flake.nixverse)
     lib
-    getNodeNames
+    getHostNames
     getNodesMakefile
     getSecrets
     getSecretsMakefile
@@ -137,7 +137,7 @@ let
     getNodeInstallCommands
     ;
   inputNames = lib.splitString " " "$*";
-  nodeNames = getNodeNames inputNames;
+  nodeNames = getHostNames inputNames;
   secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
@@ -247,7 +247,7 @@ cmd_node_build() {
 let
   inherit (flake.nixverse)
     lib
-    getNodeNames
+    getHostNames
     getNodesMakefile
     getSecrets
     getSecretsMakefile
@@ -256,7 +256,7 @@ let
     getNodeBuildCommands
     ;
   inputNames = lib.splitString " " "$*";
-  nodeNames = getNodeNames inputNames;
+  nodeNames = getHostNames inputNames;
   secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
@@ -405,7 +405,7 @@ cmd_node_deploy() {
 let
   inherit (flake.nixverse)
     lib
-    getNodeNames
+    getHostNames
     getNodesMakefile
     getSecrets
     getSecretsMakefile
@@ -414,7 +414,7 @@ let
     getNodeDeployCommands
     ;
   inputNames = lib.splitString " " "$*";
-  nodeNames = getNodeNames inputNames;
+  nodeNames = getHostNames inputNames;
   secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
@@ -522,11 +522,11 @@ cmd_node_update-hw() {
 let
   inherit (flake.nixverse)
     lib
-    getNodeNames
+    getHostNames
     getNodeUpdateHwCommands
     ;
   inputNames = lib.splitString " " "$*";
-  nodeNames = getNodeNames inputNames;
+  nodeNames = getHostNames inputNames;
 in
 {
   "cmds.json" = builtins.toJSON (
@@ -596,7 +596,7 @@ cmd_node_rsync() {
 let
   inherit (flake.nixverse)
     lib
-    getNodeNames
+    getHostNames
     getNodesMakefile
     getSecrets
     getSecretsMakefile
@@ -605,7 +605,7 @@ let
     getNodeRsyncCommands
     ;
   inputNames = lib.splitString " " "$*";
-  nodeNames = getNodeNames inputNames;
+  nodeNames = getHostNames inputNames;
   secrets = getSecrets (builtins.fromJSON $secrets_json);
   secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
