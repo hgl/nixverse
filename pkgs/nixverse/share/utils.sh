@@ -1,5 +1,8 @@
 # shellcheck shell=bash
 set -euo pipefail
+# Make command substitutions exit on error too, which bash turns off in
+# them by default.
+shopt -s inherit_errexit
 
 # shellcheck source=utils/secrets.sh
 . "${BASH_SOURCE[0]%/*}/utils/secrets.sh"

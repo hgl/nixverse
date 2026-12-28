@@ -1,6 +1,9 @@
 #!@shell@
 # shellcheck shell=bash
 set -euo pipefail
+# Make command substitutions exit on error too, which bash turns off in
+# them by default.
+shopt -s inherit_errexit
 
 export PATH=@path@:$PATH
 default_parallel=10
