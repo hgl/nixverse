@@ -130,6 +130,7 @@ Everything Nixverse provides from your flake comes in one argument, `my`, in eve
 | `my.pkgs`         | The [custom packages](#defining-custom-packages).                                                | Configurations, home manager configurations, packages, per-system outputs, tests          |
 | `my.modules`      | The [custom modules](#defining-custom-modules).                                                  | Configurations, home manager configurations, tests                                        |
 | `my.services`     | The [services](#defining-services).                                                              | Configurations, tests                                                                     |
+| `my.artifacts`    | The artifacts and their groups, by name (`my.artifacts.<name>`).                                 | Configurations, artifacts                                                                 |
 | `my.service`      | The current service (`name`, `config`, `nodes`), inside a role module.                           | Service role modules                                                                      |
 | `my.privatePath`  | The path of the [private directory](#private-configurations-and-secrets), if there is one.       | Configurations, tests                                                                     |
 | `my.outputs'`     | The flake's outputs, with those of the system.                                                   | Per-system outputs                                                                        |
@@ -163,8 +164,9 @@ A host's meta configuration lives at `node.meta` and can be accessed in both `me
 | `my.nodesBy.groups.<name>`                      | Every [group](#defining-groups), by name.                                     |
 | `my.nodesBy.services.<name>.roles.<role>`       | The hosts playing a role of a [service](#defining-services), by name.         |
 | `my.nodesBy.modules.<name>`                     | The hosts importing a [custom module](#defining-custom-modules), by name.     |
+| `my.nodesBy.artifacts.<name>.<output>`          | The hosts using an artifact's secret output, by name.                         |
 
-Which hosts play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodesBy.services`, `my.nodesBy.modules`, or `my.service.nodes`, or evaluation fails with infinite recursion.
+Which hosts play a role or import a module comes from their configurations' module graphs: what they import, however they import it. A configuration's `imports` must not depend on `my.nodesBy.services`, `my.nodesBy.modules`, or `my.service.nodes`, or evaluation fails with infinite recursion. Which hosts use an artifact's secret output comes from their `sops.secrets`, which must not depend on `my.nodesBy.artifacts`.
 
 Typically, define authoritative values in `configuration.nix`. Other nodes can access these via `my.nodes.<name>.config` (see below for explanation on `config`.) Only put a value in the meta configuration when it presents the configurable data in a much cleaner way.
 
@@ -960,7 +962,7 @@ You can use `nixverse secrets encrypt` and `nixverse secrets decrypt` to encrypt
 
 When you use `nixverse node deploy` and `nixverse node install` to deploy/install nodes, the corresponding ssh host keys will automatically be copied to each node.
 
-If a node's directory contains the `secrets/default.yaml` file, the `sops-nix` module will be automatically imported, with the `sops.defaultSopsFile` configuration pointing to it.
+The `sops-nix` module is automatically imported if the flake has its input. If a node's directory contains the `secrets/default.yaml` file, `sops.defaultSopsFile` points to it.
 
 ### Generating Secret Files with `Makefile`
 

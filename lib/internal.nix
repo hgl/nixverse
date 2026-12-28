@@ -294,4 +294,23 @@
       );
     in
     graph: lib.mergeAttrsList (results graph);
+
+  /**
+    Returns the secret outputs of artifacts a host's configuration defines
+    sops-nix secrets with, whatever it names them (see getUserArtifacts), and
+    whether each has been built.
+
+    # Type
+
+    ```
+    getArtifactSecrets :: AttrSet -> [{ name :: String; output :: String; built :: Bool; }]
+    ```
+  */
+  getArtifactSecrets =
+    config:
+    lib.unique (
+      lib.filter (artifact: artifact != null) (
+        map (secret: secret.artifact or null) (lib.attrValues (config.sops.secrets or { }))
+      )
+    );
 }

@@ -10,6 +10,7 @@
   userModules,
   getUserPkgs,
   userServices,
+  getUserArtifacts,
 }:
 let
   metaDefsAt =
@@ -137,6 +138,7 @@ let
         userModules
         getUserPkgs
         userServices
+        getUserArtifacts
         rawNode
         getUserInputs
         userNodes

@@ -94,6 +94,16 @@ let
       genUserPathAttrs
       ;
   };
+  # The artifacts, for a nixpkgs and its inputs.
+  getUserArtifacts = import ./getUserArtifacts.nix {
+    inherit
+      lib
+      userFlakePath
+      userBundleNames
+      userLib
+      getUserPkgs
+      ;
+  };
   getUserTests = import ./getUserTests.nix {
     inherit
       lib
@@ -116,6 +126,7 @@ let
       userModules
       getUserPkgs
       userServices
+      getUserArtifacts
       ;
   };
   userOutputs = import ./userOutputs.nix {
@@ -132,6 +143,7 @@ let
       getUserTests
       systems
       userNodes
+      getUserArtifacts
       ;
   };
 in

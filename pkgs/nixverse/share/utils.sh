@@ -12,6 +12,8 @@ shopt -s inherit_errexit
 . "${BASH_SOURCE[0]%/*}/utils/nix.sh"
 # shellcheck source=utils/deploy.sh
 . "${BASH_SOURCE[0]%/*}/utils/deploy.sh"
+# shellcheck source=utils/artifacts.sh
+. "${BASH_SOURCE[0]%/*}/utils/artifacts.sh"
 
 trap_add() {
 	local cmd=$1

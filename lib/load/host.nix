@@ -7,6 +7,7 @@
   getUserInputs,
   userModules,
   userServices,
+  getUserArtifacts,
   userNodes,
   rawNode,
 }:
@@ -29,9 +30,10 @@ let
   };
   # What the host's configurations get as `my`.
   #
-  # The packages are built with the configuration's nixpkgs, which only the
-  # configuration itself knows. Importing a module or a role doesn't need them,
-  # so they can still come with the arguments imports are resolved with.
+  # The packages and the artifacts are built with the configuration's nixpkgs,
+  # which only the configuration itself knows. Importing a module or a role
+  # doesn't need them, so they can still come with the arguments imports are
+  # resolved with.
   my =
     metaMy
     // {
@@ -39,6 +41,15 @@ let
       services = userServices;
       pkgs = getUserPkgs {
         inherit inputs';
+        inherit (configuration) pkgs;
+      };
+      artifacts = getUserArtifacts {
+        inherit
+          inputs'
+          nodes
+          nodesBy
+          hostName
+          ;
         inherit (configuration) pkgs;
       };
     }
@@ -94,9 +105,14 @@ let
     {
       lib,
       pkgs,
+      config,
       ...
     }:
     {
+      assertions = map (secret: {
+        assertion = secret.built;
+        message = "The secret output ${secret.output} of artifact ${secret.name} hasn't been built for this host yet, run: nixverse node build ${hostName}";
+      }) (lib'.getArtifactSecrets config);
       # Not using lib.mkDefault because
       # 1. it's explicitly set by user
       # 2. hardware-configuration.nix already uses lib.mkDefault and can
@@ -124,13 +140,31 @@ let
         imports = [ inputs'.disko.modules.disko ];
       }
     )
+    # For any host, since it can also define secrets from artifacts. Without
+    # secrets, it changes nothing.
+    ++ lib.optionals (inputs' ? sops-nix) [
+      inputs'.sops-nix.modules.sops
+      {
+        # Which artifact's output a secret is (see getUserArtifacts).
+        options.sops.secrets = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options.artifact = lib.mkOption {
+                type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+                default = null;
+                internal = true;
+              };
+            }
+          );
+        };
+      }
+    ]
     ++ lib.optional (secretsPaths != null) (
       assert lib.assertMsg (inputs' ? sops-nix)
         "Missing the flake input sops-nix-${channel}${
           lib.optionalString (channel != "unstable") "-${os}"
         }, required by host ${hostName}";
       {
-        imports = [ inputs'.sops-nix.modules.sops ];
         # Copied into the store on its own. A path inside the flake's source
         # would make the host's system refer to the whole source, so every
         # deploy would copy the entire repository to the host.

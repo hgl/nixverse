@@ -6,6 +6,8 @@
 #   my.nodesBy.groups.<name>                      every group
 #   my.nodesBy.services.<name>.roles.<role>       the hosts playing a role
 #   my.nodesBy.modules.<name>                     the hosts importing a module
+#   my.nodesBy.artifacts.<name>.<output>          the hosts using an artifact's
+#                                                 secret output
 #
 # with `my.node`, the host itself, added for each host. NixOS tests get the
 # same for their machines, as hosts.
@@ -13,7 +15,9 @@
 # Which hosts play a role or import a module comes from their module graphs: a
 # role is imported under its key (see userServices), and a module is its
 # files. Collecting a graph only reads imports, so a host's imports must not
-# depend on these.
+# depend on these. Which hosts use an artifact's secret output comes from their
+# sops-nix secrets, which must not depend on it. Only the outputs some host
+# uses are there.
 {
   lib,
   lib',
@@ -71,5 +75,17 @@ in
       roles = lib.mapAttrs (role: _: filterHostsByServiceRole name role) service.config.roles;
     }) userServices;
     modules = lib.mapAttrs (_: filterHostsByModuleFiles) allModuleFiles;
+    # `{ <name>.<output>.<hostName> = host; }` for each output each host uses,
+    # merged.
+    artifacts = lib.zipAttrsWith (_: lib.zipAttrsWith (_: lib.mergeAttrsList)) (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          hostName: host:
+          map (secret: { ${secret.name}.${secret.output}.${hostName} = host; }) (
+            lib'.getArtifactSecrets host.config
+          )
+        ) hosts
+      )
+    );
   };
 }

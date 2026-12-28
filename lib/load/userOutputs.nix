@@ -11,6 +11,7 @@
   getUserTests,
   systems,
   userNodes,
+  getUserArtifacts,
 }:
 let
   getOutputPaths =
@@ -304,6 +305,9 @@ let
           inputs
           userFlakePath
           userNodes
+          getUserInputs
+          getUserPkgs
+          getUserArtifacts
           ;
       };
     }

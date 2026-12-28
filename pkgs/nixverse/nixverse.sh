@@ -16,6 +16,7 @@ Usage: nixverse <command> [<argument>...]
 
 Commands:
   node         manage nodes
+  artifacts    build artifacts
   secrets      encrypt or decrypt secrets
   help         show help for a command
 
@@ -118,6 +119,10 @@ cmd_node_install() {
 
 	local flake
 	flake=$(find_flake)
+
+	# Build the artifacts first, so that the nodes' systems are evaluated with
+	# them.
+	artifacts_build "$flake" nodeNames "$@"
 
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
@@ -237,6 +242,10 @@ cmd_node_build() {
 
 	local flake
 	flake=$(find_flake)
+
+	# Build the artifacts first, so that the nodes' systems are evaluated with
+	# them.
+	artifacts_build "$flake" nodeNames "$@"
 
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
@@ -395,6 +404,10 @@ cmd_node_deploy() {
 
 	local flake
 	flake=$(find_flake)
+
+	# Build the artifacts first, so that the nodes' systems are evaluated with
+	# them.
+	artifacts_build "$flake" nodeNames "$@"
 
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
@@ -707,6 +720,129 @@ let
 in
 $expr
 EOF
+}
+
+cmd_help_artifacts() {
+	if [[ -z ${1-} ]]; then
+		cat <<EOF
+Usage: nixverse artifacts <command> [<argument>...]
+
+Build artifacts. Building, deploying and installing nodes already build
+every artifact.
+
+Commands:
+  build        build artifacts, all or by name
+  gc           remove what's left of artifacts that aren't defined or used
+
+Use "nixverse artifacts <command> --help" for more information about a command.
+EOF
+	else
+		cmd help artifacts "$@"
+	fi
+}
+
+cmd_artifacts() {
+	cmd artifacts "$@"
+}
+
+cmd_help_artifacts_build() {
+	cat <<EOF
+Usage: nixverse artifacts build [<option>...] [<artifact>...]
+
+Build the artifacts, and the artifacts they interpolate, that are missing,
+stale or no longer valid, the same way building a node does. A stale artifact
+with a secret output is kept; to replace it, remove the outputs directory in
+its results directory, artifacts/results/<artifact>, which is under private/ if
+there's such a directory.
+
+An artifact can also be a group: the name of a directory under artifacts/,
+which stands for every artifact under it.
+
+Without any, every artifact is built.
+
+A secret output is encrypted to a host using it when the host is built or
+deployed. When one is replaced, that has to be done again for every host using
+it.
+
+Options:
+  -h, --help    show this help
+EOF
+}
+cmd_artifacts_build() {
+	local args
+	args=$(getopt -n nixverse -o 'h' --long 'help' -- "$@")
+	eval set -- "$args"
+	unset args
+
+	while true; do
+		case $1 in
+		-h | --help)
+			cmd help artifacts build
+			return
+			;;
+		--)
+			shift
+			break
+			;;
+		*)
+			echo >&2 "Unhandled flag $1"
+			return 1
+			;;
+		esac
+	done
+
+	local flake
+	flake=$(find_flake)
+
+	artifacts_build "$flake" names "$@"
+}
+
+cmd_help_artifacts_gc() {
+	cat <<EOF
+Usage: nixverse artifacts gc [<option>...]
+
+Remove the outputs of artifacts that aren't defined anymore, secrets included,
+and the secrets encrypted to hosts that don't use them anymore. Building or
+deploying a host never does.
+
+Only git has what's removed afterwards, if it was committed.
+
+Options:
+  -h, --help    show this help
+EOF
+}
+cmd_artifacts_gc() {
+	local args
+	args=$(getopt -n nixverse -o 'h' --long 'help' -- "$@")
+	eval set -- "$args"
+	unset args
+
+	while true; do
+		case $1 in
+		-h | --help)
+			cmd help artifacts gc
+			return
+			;;
+		--)
+			shift
+			break
+			;;
+		*)
+			echo >&2 "Unhandled flag $1"
+			return 1
+			;;
+		esac
+	done
+
+	if [[ $# != 0 ]]; then
+		cmd help artifacts gc >&2
+		return 1
+	fi
+
+	local flake
+	flake=$(find_flake)
+
+	artifacts_gc "$flake"
 }
 
 cmd_help_secrets() {
