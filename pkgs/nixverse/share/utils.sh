@@ -23,7 +23,7 @@ trap_add() {
 	local sig
 	for sig; do
 		cmd=$(
-			# shellcheck disable=SC2317
+			# shellcheck disable=SC2329
 			extract() { echo "${3-}"; }
 			existing=$(trap -p "$sig")
 			eval "extract $existing"
