@@ -1,62 +1,98 @@
 # shellcheck shell=bash
 # Functions for the secrets, sourced by utils.sh.
 
-build_secrets() {
+# encrypt_nodes_secrets FLAKE [NODE_NAME...] encrypts what secrets.yaml has for
+# each host among NODE_NAME, or in the groups among them, or for every host if
+# none is given, to its age key, as the secrets/default.yaml in its directory.
+encrypt_nodes_secrets() {
 	local flake=$1
-	local sops_config=$2
-	local secrets_yaml=$3
-	local out=$4
+	shift
 
-	local secrets_json
-	secrets_json=$(decrypt_secrets "$sops_config" "$secrets_yaml")
-	local dir
-	dir=$(
+	local sops_config secrets_json
+	sops_config=$(find_sops_config "$flake")
+	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
+
+	local tmp
+	tmp=$(
 		umask a=,u=rw
 		eval_flake --write "$flake" <<EOF
 let
-  inherit (flake.nixverse) getSecrets;
+  inherit (flake.nixverse)
+    lib
+    getHostNames
+    getSecrets
+    getNodesSecrets
+    ;
+  names = lib.filter (name: name != "") (lib.splitString " " "$*");
   secrets = getSecrets (builtins.fromJSON $secrets_json);
 in
-{
-  "secrets.json" = builtins.toJSON secrets.config;
-}
+getNodesSecrets secrets.config (
+  if names == [ ] then
+    secrets.nodeNames
+  else
+    lib.intersectLists (getHostNames names) secrets.nodeNames
+)
 EOF
 	)
 	# shellcheck disable=SC2064
-	trap_add "rm -r '$dir'" EXIT
+	trap_add "rm -r '$tmp'" EXIT
 
-	mv "$dir/secrets.json" "$out"
-}
-
-build_node_secrets() {
-	local flake=$1
-	local sops_config=$2
-	local secrets_yaml=$3
-	local node_names=$4
-
-	local secrets_json
-	secrets_json=$(decrypt_secrets "$sops_config" "$secrets_yaml")
 	local dir
-	dir=$(
-		umask a=,u=rw
-		eval_flake --write "$flake" <<EOF
-let
-  inherit (flake.nixverse) lib getSecrets getNodesSecrets;
-  nodeNames = lib.splitString " " "$node_names";
-  secrets = getSecrets (builtins.fromJSON $secrets_json);
-in
-{
-  nodes = getNodesSecrets secrets.config nodeNames;
-}
-EOF
-	)
-	# shellcheck disable=SC2064
-	trap_add "rm -r '$dir'" EXIT
-
-	local f
-	for f in "$dir"/nodes/*/secrets.json; do
-		mv "$f" "build${f#"$dir"}"
+	for dir in "$tmp"/*/; do
+		if [[ -d $dir ]]; then
+			encrypt_node_secrets "$flake" "$sops_config" "$(basename "$dir")" \
+				"$(<"$dir/dir")" "$dir/secrets.json"
+		fi
 	done
+}
+
+# encrypt_node_secrets FLAKE SOPS_CONFIG HOST_NAME DIR SECRETS_JSON encrypts the
+# file SECRETS_JSON to the secrets/default.yaml of the host HOST_NAME, whose
+# directory is DIR, unless that's what it already has.
+encrypt_node_secrets() {
+	local flake=$1
+	local sops_config=$2
+	local host_name=$3
+	local dir=$4
+	local public_file=$dir/secrets/default.yaml
+	local secrets_json=$5
+
+	local repo
+	repo=$(node_private_dir "$flake")
+	local file=$repo/$public_file
+	if [[ $repo != "$flake" && -e $flake/$public_file ]]; then
+		if [[ -e $file ]]; then
+			echo >&2 "Both $public_file and private/$public_file exist, only one is allowed"
+			return 1
+		fi
+		mkdir -p "${file%/*}"
+		mv "$flake/$public_file" "$file"
+	fi
+
+	local recipient
+	recipient=$(node_age_recipient "$flake" "$host_name")
+	if [[ ! -e $recipient ]]; then
+		artifacts_build "$flake" names "age-key-$host_name"
+	fi
+
+	# One that can't be decrypted was encrypted to another key.
+	local key current
+	key=$(node_age_key "$flake" "$dir")
+	if [[ ! -e $file ]] ||
+		! current=$(SOPS_AGE_KEY=$key sops --config "$sops_config" --decrypt --output-type json "$file" 2>/dev/null) ||
+		[[ $(jq --sort-keys . <<<"$current") != "$(jq --sort-keys . "$secrets_json")" ]]; then
+		echo >&2 "Encrypting the secrets of host $host_name"
+		mkdir -p "${file%/*}"
+		(
+			umask a=,u=rw
+			sops --config "$sops_config" --encrypt --input-type json --output-type yaml \
+				--indent 2 --age "$(<"$recipient")" --output "$file" "$secrets_json"
+		)
+	fi
+	# One that's only been moved isn't tracked yet either.
+	if git -C "$repo" rev-parse --is-inside-work-tree >/dev/null; then
+		git -C "$repo" add --intent-to-add --force "$public_file"
+	fi
 }
 
 find_sops_config() {

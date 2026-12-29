@@ -1,75 +1,74 @@
 # shellcheck shell=bash
 # Functions for the files copied to nodes, sourced by utils.sh.
 
-fs_makefile() {
-	local node_name node_dir dir fs_dir \
-		src out ssh_host_key files secrets subdirs subdir
-	declare -A files secrets subdirs
-	while IFS=, read -r node_name node_dir; do
-		files=()
-		secrets=()
-		subdirs=()
-		for dir in $(node_dirs "$node_dir"); do
-			for fs_dir in "private/$dir/secrets/fs" "$dir/secrets/fs"; do
-				if [[ ! -d "$fs_dir" ]]; then
+# node_files HOST_NAME DIR USES puts the files copied to a host in
+# build/nodes/HOST_NAME/fs, in place of what it had: those in the fs and
+# secrets/fs directories of the host's directory DIR, and of the groups it's in,
+# the closest winning, and those of the artifacts' *fs outputs USES, as
+# ARTIFACT_NAME/OUTPUT:KIND, which aren't among them.
+node_files() {
+	local host_name=$1
+	local node_dirs
+	node_dirs=$(node_dirs "$2")
+	local uses=$3
+
+	local flake=$ARTIFACTS_FLAKE
+	local fs=$flake/build/nodes/$host_name/fs
+	rm -rf "$fs"
+
+	local key
+	key=$(node_age_key "$flake" "$2")
+
+	local dir src_dir repo src file
+	for dir in $node_dirs; do
+		for src_dir in {private/,}"$dir"/{secrets/fs,fs}; do
+			if [[ ! -d $flake/$src_dir ]]; then
+				continue
+			fi
+			repo=$flake
+			if [[ $src_dir = private/* ]]; then
+				repo=$flake/private
+			fi
+			while IFS= read -r -d '' src; do
+				file=$fs/${src#"${src_dir#private/}/"}
+				src=$repo/$src
+				# Git still lists one that's been removed.
+				if [[ -e $file || ! -e $src ]]; then
 					continue
 				fi
-				while read -r src; do
-					out=build/nodes/$node_name/fs${src#"$fs_dir"}
-					ssh_host_key=build/nodes/$node_name/fs/etc/ssh/ssh_host_ed25519_key
-					if [[ $out = "$ssh_host_key" ]]; then
-						continue
-					fi
-					if [[ -z ${secrets[$out]-} ]]; then
-						secrets[$out]=$src
-						echo "nodes/$node_name: $out"
-						subdir=$(dirname "$out")
-						if [[ $subdir != build/nodes/$node_name/fs/etc/ssh ]]; then
-							subdirs[$subdir]=1
-						fi
-						echo "$out: $src build/nodes/$node_name/age.key | $subdir"
-						echo -e '\tumask a=,u=rw'
-						# shellcheck disable=SC2016
-						echo -e '\tSOPS_AGE_KEY=$$(< $(word 2,$^)) sops --config "$$SOPS_CONFIG" --decrypt --output $@ $<'
-					fi
-				done < <(
-					if [[ $fs_dir = private/* ]]; then
-						git -C private ls-files "${fs_dir#private/}" | sed 's,^,private/,'
-					else
-						git ls-files "$fs_dir"
-					fi
-				)
-			done
-			for fs_dir in "private/$dir/fs" "$dir/fs"; do
-				if [[ ! -d "$fs_dir" ]]; then
-					continue
+				mkdir -p "${file%/*}"
+				if [[ $src_dir = */secrets/fs ]]; then
+					node_decrypt "$key" "$src" "$file"
+					# So that it's only copied to the host when it changes.
+					touch -r "$src" "$file"
+				else
+					cp -p "$src" "$file"
 				fi
-				while read -r src; do
-					out=build/nodes/$node_name/fs${src#"$fs_dir"}
-					if [[ -z ${secrets[$out]-} && -z ${files[$out]-} ]]; then
-						files[$out]=$src
-						subdir=$(dirname "$out")
-						if [[ $subdir != build/nodes/$node_name/fs/etc/ssh ]]; then
-							subdirs[$subdir]=1
-						fi
-						echo "nodes/$node_name: $out"
-						echo "$out: $src | $subdir"
-						echo -e '\tcp -p $< $@'
-					fi
-				done < <(
-					if [[ $fs_dir = private/* ]]; then
-						git -C private ls-files "${fs_dir#private/}" |
-							sed 's,^,private/,'
-					else
-						git ls-files "$fs_dir"
-					fi
-				)
-			done
+			done < <(git -C "$repo" ls-files -z "${src_dir#private/}")
 		done
-		for subdir in "${!subdirs[@]}"; do
-			echo "$subdir:"
-			echo -e '\tmkdir -p $@'
-		done
+	done
+
+	local use kind
+	for use in $uses; do
+		kind=${use#*:}
+		use=${use%:*}
+		src_dir=$flake/$(artifacts_path "${use%/*}" "${use#*/}" "$kind")
+		while IFS= read -r -d '' src; do
+			file=$fs/$src
+			if [[ -e $file ]]; then
+				echo >&2 "/$src on host $host_name comes from artifact ${use%/*}, but also from its fs or secrets/fs directory, or another artifact"
+				return 1
+			fi
+			# The directories are made here, since the ones copied to the host
+			# give its own their modes.
+			mkdir -p "${file%/*}"
+			if [[ $kind = secret-fs ]]; then
+				node_decrypt "$key" "$src_dir/$src" "$file"
+				touch -r "$src_dir/$src" "$file"
+			else
+				cp -pP "$src_dir/$src" "$file"
+			fi
+		done < <(find "$src_dir" ! -type d -printf '%P\0')
 	done
 }
 

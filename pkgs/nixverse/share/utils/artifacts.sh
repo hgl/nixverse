@@ -8,11 +8,14 @@
 # in parallel, each once the artifacts it interpolates are done, and skips those
 # whose dependency failed.
 #
-# An output is public, private, secret, local or fs (see artifacts_path for
-# where each is kept). A secret one is encrypted to the master keys of the sops
-# config, and again for each host using it, to only that host, since a sops file
-# tells who else it's encrypted to. An fs one is copied to the hosts using it
-# (see artifacts_copy_fs).
+# An output is public, private, secret, build, build-fs, fs, private-fs or
+# secret-fs (see artifacts_path for where each is kept). A secret one is encrypted
+# to the master keys of the sops config, and again for each host using it, to only
+# that host, since a sops file tells who else it's encrypted to. The files of a
+# *fs one are copied to the hosts using it (see node_files). If the artifact is
+# for one host, they're kept among the host's own, and those of a secret-fs one
+# are encrypted to the host. Only those of its age key, and of an artifact that
+# isn't for one host, are encrypted to the master keys.
 #
 # An artifact is built when its outputs are missing, and rebuilt when
 # its check phase fails, like a token that expired, or when it's stale: its
@@ -20,9 +23,10 @@
 # stale artifact with a secret output is only reported, since its outputs are
 # still valid and rebuilding it replaces a secret, like a CA's key, which
 # makes everything signed with it stale too; to replace it, remove the
-# outputs directory in its results directory, which leaves which hosts use it.
+# outputs directory in its results directory, which leaves which hosts use it, or
+# the files of its secret-fs outputs.
 # The same goes for one that has a secret but misses another output, like one
-# just added to it, or a local one, which a new clone never has.
+# just added to it, or a build one, which a new clone never has.
 #
 # Whether an artifact is up to date is decided by its build hash, recorded
 # in its artifact.json: a hash of its build command, with store paths written
@@ -30,16 +34,21 @@
 # identified by the hash of its files, or for a secret, by a random id given
 # each time it's built, so that no hash of a secret is committed.
 
+# The directory of the host each artifact is for, by the artifact's name, which
+# recipes set for those they use. The others are shared by the hosts.
+declare -A artifact_host_dirs=()
+
 # artifacts_build FLAKE names [NAME...] builds the artifacts named NAME, or in
-# the groups named NAME, with what they interpolate, or every artifact if none is
-# named. No host is looked at, so a secret that's built is encrypted to the hosts
-# using it when they're built.
+# the groups named NAME, with what they interpolate, or if none is named, every
+# artifact other than those for one host with a *fs output. No host is looked at,
+# so a secret that's built is encrypted to the hosts using it when they're built.
 #
-# artifacts_build FLAKE nodeNames NODE... builds every artifact, since a
-# host can use any without it being known until its system is built, other than
-# those with only fs outputs that no host among NODE, or in the groups among
-# them, uses. The secrets the hosts use are encrypted to them, and the fs outputs
-# they use are copied to where nodes get their files from.
+# artifacts_build FLAKE nodeNames NODE_NAME... builds every artifact, since a host
+# can use any without it being known until its system is built, other than those
+# with only *fs outputs, or for one host and with any, that no host among
+# NODE_NAME, or in the groups among them, uses. The secrets the hosts use are
+# encrypted to them, and the *fs outputs they use are copied to where nodes get
+# their files from.
 artifacts_build() {
 	local flake=$1
 	local kind=$2 # which argument of mkArtifactsMakefile the rest is
@@ -88,6 +97,9 @@ artifacts_gc() {
 	for dir in "$flake"/{,private/,build/}artifacts/results/*; do
 		if [[ -d $dir && " $used " != *" ${dir##*/} "* ]]; then
 			echo >&2 "Removing ${dir#"$flake/"}, whose artifact isn't defined"
+			artifacts_root_files "$dir/artifact.json" | while IFS= read -r file; do
+				rm -f "$flake/$file"
+			done
 			rm -rf "$dir"
 		fi
 	done
@@ -103,6 +115,16 @@ artifacts_gc() {
 		fi
 	done
 	ARTIFACTS_FLAKE=$flake artifacts_stage
+}
+
+# artifacts_root_files RECORD [OUTPUT] prints the files of the fs, private-fs and
+# secret-fs outputs, or of only OUTPUT, that RECORD, an artifact's artifact.json,
+# has, relative to the flake.
+artifacts_root_files() {
+	if [[ -e $1 ]]; then
+		jq -r --arg o "${2-}" \
+			'.files // {} | to_entries[] | select($o == "" or .key == $o) | .value[]' "$1"
+	fi
 }
 
 # artifacts_guard FLAKE refuses to go on if a file under a build directory is
@@ -125,18 +147,37 @@ artifacts_guard() {
 }
 
 # artifacts_path ARTIFACT_NAME OUTPUT KIND prints where an artifact's output is
-# kept, relative to the flake. What's kept of it other than its public, local
-# and fs outputs is in $ARTIFACTS_PRIVATE_RESULTS/ARTIFACT_NAME, which is in the
-# private directory if there's one.
+# kept, relative to the flake. What's kept of it other than its public, build
+# and *fs outputs is in $ARTIFACTS_PRIVATE_RESULTS/ARTIFACT_NAME, which is in the
+# private directory if there's one. For an artifact for one host, the files of an
+# fs, private-fs or secret-fs output are among the host's own in what's printed,
+# so artifact.json has which they are.
 artifacts_path() {
 	local artifact_name=$1
 	local output=$2
 	local kind=$3
 
+	local host_dir=${artifact_host_dirs[$artifact_name]-}
+	if [[ -n $host_dir ]]; then
+		case $kind in
+		fs)
+			echo "$host_dir/fs"
+			return
+			;;
+		private-fs)
+			echo "${ARTIFACTS_PRIVATE_RESULTS%artifacts/results}$host_dir/fs"
+			return
+			;;
+		secret-fs)
+			echo "${ARTIFACTS_PRIVATE_RESULTS%artifacts/results}$host_dir/secrets/fs"
+			return
+			;;
+		esac
+	fi
 	case $kind in
-	public) echo "artifacts/results/$artifact_name/outputs/$output" ;;
-	private | secret) echo "$ARTIFACTS_PRIVATE_RESULTS/$artifact_name/outputs/$output" ;;
-	local | fs) echo "build/artifacts/results/$artifact_name/$output" ;;
+	public | fs) echo "artifacts/results/$artifact_name/outputs/$output" ;;
+	private | private-fs | secret | secret-fs) echo "$ARTIFACTS_PRIVATE_RESULTS/$artifact_name/outputs/$output" ;;
+	build | build-fs) echo "build/artifacts/results/$artifact_name/$output" ;;
 	esac
 }
 
@@ -147,7 +188,7 @@ artifacts_record() {
 	local artifact_name=$1
 	local outputs=$2
 
-	if [[ "$outputs " = *:@(public|private|secret)\ * ]]; then
+	if [[ "$outputs " = *:@(public|private|secret|fs|private-fs|secret-fs)\ * ]]; then
 		echo "$ARTIFACTS_PRIVATE_RESULTS/$artifact_name/artifact.json"
 	else
 		echo "build/artifacts/results/$artifact_name/artifact.json"
@@ -157,82 +198,63 @@ artifacts_record() {
 # artifacts_stage stages the artifacts' outputs, so that Nix sees them, in the
 # flake and its private directory, which can be a repository of its own.
 artifacts_stage() {
+	# The files among a host's that the records changed since they were last
+	# staged had, some of which may have been removed.
+	local private_dir record file previous=''
+	private_dir=$(node_private_dir "$ARTIFACTS_FLAKE")
+	while IFS= read -r record; do
+		previous+=$(artifacts_root_files <(git -C "$private_dir" show ":./$record"))$'\n'
+	done < <(git -C "$private_dir" diff --name-only --relative -- 'artifacts/results/*/artifact.json')
+
 	local dir
 	for dir in "$ARTIFACTS_FLAKE"/{,private/}artifacts/results; do
 		if [[ -d $dir ]]; then
 			git -C "$dir" add --all .
 		fi
 	done
-}
-
-# artifacts_copy_fs HOST_NAME DIR USES copies the files of the fs outputs USES,
-# as ARTIFACT_NAME/OUTPUT, to build/nodes/HOST_NAME/fs, from where they're
-# copied to the host, in place of those it copied before. The directory DIR of
-# the host, and those of the groups it's in, can have files for the host too.
-artifacts_copy_fs() {
-	local host_name=$1
-	local dirs
-	dirs=$(node_dirs "$2")
-	local uses=$3
-
-	local fs=$ARTIFACTS_FLAKE/build/nodes/$host_name/fs
-	# The files copied before.
-	local list=$ARTIFACTS_FLAKE/build/nodes/$host_name/artifact-files
-	local file
-	if [[ -e $list ]]; then
-		while IFS= read -r file; do
-			rm -f "$fs/$file"
-			if [[ $file = */* && -d $fs/${file%/*} ]]; then
-				(cd "$fs" && rmdir --ignore-fail-on-non-empty -p "${file%/*}")
+	local repo
+	for file in $previous; do
+		repo=$ARTIFACTS_FLAKE
+		if [[ $file = private/* ]]; then
+			repo+=/private
+		fi
+		if [[ ! -e $ARTIFACTS_FLAKE/$file ]]; then
+			git -C "$repo" rm --cached --quiet --ignore-unmatch "${file#private/}"
+		fi
+	done
+	for record in "$private_dir"/artifacts/results/*/artifact.json; do
+		artifacts_root_files "$record" | while IFS= read -r file; do
+			repo=$ARTIFACTS_FLAKE
+			if [[ $file = private/* ]]; then
+				repo+=/private
 			fi
-		done <"$list"
-		rm "$list"
-	fi
-
-	local use src dir own other
-	for use in $uses; do
-		src=$ARTIFACTS_FLAKE/$(artifacts_path "${use%/*}" "${use#*/}" fs)
-		while IFS= read -r file; do
-			other=''
-			for dir in $dirs; do
-				for own in {private/,}"$dir"/{secrets/,}fs; do
-					if [[ -e $ARTIFACTS_FLAKE/$own/$file ]]; then
-						other=$own
-					fi
-				done
-			done
-			if [[ -e $list ]] && grep -qxF "$file" "$list"; then
-				other='another artifact'
+			if [[ -e $ARTIFACTS_FLAKE/$file ]]; then
+				git -C "$repo" add --force "${file#private/}"
 			fi
-			if [[ -n $other ]]; then
-				echo >&2 "/$file on host $host_name comes from artifact ${use%/*}, but also from $other"
-				return 1
-			fi
-			# The directories are made here, since the ones copied to the host
-			# give its own their modes.
-			mkdir -p "$(dirname "$fs/$file")"
-			echo "$file" >>"$list"
-			cp -pP "$src/$file" "$fs/$file"
-		done < <(find "$src" ! -type d -printf '%P\n')
+		done
 	done
 }
 
 # artifacts_process ARTIFACT_NAME --command-hash HASH --outputs OUTPUTS
-#   --env ENV --inputs INPUTS [--deps DEPS] [--check-deps DEPS] [--hosts HOSTS]
+#   --env ENV --inputs INPUTS [--deps DEPS] [--check-deps DEPS]
+#   [--host-name HOST_NAME] [--hosts HOSTS]
 # builds the artifact if it's missing or stale, and keeps the hosts its files go
 # to up to date. Each recipe of the artifacts makefile runs it, with what
 # artifacts_build exports, and the artifact's build command and check phase, as
-# ARTIFACT_BUILD and ARTIFACT_CHECK, in the environment.
+# ARTIFACT_BUILD and ARTIFACT_CHECK, in the environment, and the directory of the
+# host it, or an artifact it interpolates, is for in artifact_host_dirs, by the
+# artifact's name.
 #
-# HASH is the hash of its build command, OUTPUTS its outputs, as OUTPUT:KIND,
-# ENV the programs its commands run with, and INPUTS what to build for them to
-# run, ENV among them. DEPS are the outputs, as ARTIFACT_NAME:OUTPUT:KIND, a
-# command interpolates, and HOSTS which of the hosts looked at use which of its
-# secret outputs, as OUTPUT:HOST:DIR, DIR being the host's directory.
+# HASH is the hash of its build command, OUTPUTS its outputs, as OUTPUT:KIND, ENV
+# the programs its commands run with, and INPUTS what to build for them to run,
+# ENV among them. DEPS are the outputs, as ARTIFACT_NAME:OUTPUT:KIND, a command
+# interpolates, HOST_NAME the one it's for, if it's for only one, and HOSTS which
+# of the hosts looked at use which of its secret outputs, as OUTPUT:HOST_NAME.
 artifacts_process() {
 	local artifact_name=$1
 	shift
 	local command_hash='' outputs='' env='' inputs='' deps='' check_deps='' hosts=''
+	local host_name=''
 	while (($#)); do
 		case $1 in
 		--command-hash) command_hash=$2 ;;
@@ -241,6 +263,7 @@ artifacts_process() {
 		--inputs) inputs=$2 ;;
 		--deps) deps=$2 ;;
 		--check-deps) check_deps=$2 ;;
+		--host-name) host_name=$2 ;;
 		--hosts) hosts=$2 ;;
 		*)
 			echo >&2 "Unhandled flag $1"
@@ -274,19 +297,36 @@ artifacts_process() {
 	# The outputs that aren't there. One that was built as another kind, like a
 	# secret committed in plaintext, is as good as missing.
 	local state=fresh has_secret=false secret_built=false missing=()
-	local entry output kind id id_type
+	local entry output kind id id_type path file
+	# What to remove to have it built anew.
+	local secrets=''
 	for entry in $outputs; do
 		output=${entry%:*}
 		kind=${entry#*:}
+		path=$(artifacts_path "$artifact_name" "$output" "$kind")
 		id_type=sha256
-		if [[ $kind = secret ]]; then
+		if [[ $kind = secret || $kind = secret-fs ]]; then
 			has_secret=true
 			id_type=id
 		fi
+		if [[ $kind = secret && $secrets != *" $results_dir/outputs"* ]]; then
+			secrets+=" and $results_dir/outputs"
+		fi
 		id=$(jq -r --arg o "$output" '.outputs[$o] // empty' "$record" 2>/dev/null) || id=''
-		if [[ ! -e $flake/$(artifacts_path "$artifact_name" "$output" "$kind") || $id != "$id_type":* ]]; then
+		if [[ $kind = @(fs|private-fs|secret-fs) ]]; then
+			while IFS= read -r file; do
+				if [[ $kind = secret-fs ]]; then
+					secrets+=" and $file"
+				fi
+				# It's elsewhere if it was built as another kind.
+				if [[ $file != "$path"/* || ! -e $flake/$file ]]; then
+					id=''
+				fi
+			done < <(artifacts_root_files "$record" "$output")
+		fi
+		if [[ ! -e $flake/$path || $id != "$id_type":* ]]; then
 			missing+=("$output")
-		elif [[ $kind = secret ]]; then
+		elif [[ $id_type = id ]]; then
 			secret_built=true
 		fi
 	done
@@ -300,12 +340,12 @@ artifacts_process() {
 		# shellcheck disable=SC2086
 		nix build --no-link $inputs || return
 		tmp=$(mktemp -d) || return
-		if ! artifacts_run "$artifact_name" check "$ARTIFACT_CHECK" "$env" "$outputs" "$check_deps" "$tmp" >&2; then
+		if ! artifacts_run "$artifact_name" check "$ARTIFACT_CHECK" "$env" "$outputs" "$check_deps" "$tmp" "$host_name" >&2; then
 			state=invalid
 		fi
 	fi
 
-	local kept="but has a secret output, so it's kept. To replace it, for every host using it, remove $results_dir/outputs"
+	local kept="but has a secret output, so it's kept. To replace it, for every host using it, remove${secrets#" and"}"
 	case $state in
 	stale)
 		if [[ $has_secret = true ]]; then
@@ -322,12 +362,18 @@ artifacts_process() {
 	esac
 
 	# Before building, since what's built is lost if it can't be encrypted.
-	local recipients='' host_name host_dir recipient
+	local recipients='' using_host_name recipient
 	for entry in $hosts; do
-		IFS=: read -r output host_name host_dir <<<"$entry"
-		recipient=$(artifacts_recipient "$host_dir") || return
-		recipients+=" $output:$host_name:$recipient"
+		IFS=: read -r output using_host_name <<<"$entry"
+		recipient=$(artifacts_recipient "$using_host_name") || return
+		recipients+=" $output:$using_host_name:$recipient"
 	done
+	# Its secret-fs outputs are encrypted to the host it's for, other than that
+	# host's key itself.
+	local secret_fs_recipient=''
+	if [[ -n $host_name && $artifact_name != "age-key-$host_name" && "$outputs " = *:secret-fs\ * ]]; then
+		secret_fs_recipient=$(artifacts_recipient "$host_name") || return
+	fi
 
 	case $state in
 	fresh | kept)
@@ -339,28 +385,26 @@ artifacts_process() {
 		# shellcheck disable=SC2086
 		nix build --no-link $inputs || return
 		tmp=$(mktemp -d) || return
-		artifacts_run "$artifact_name" build "$ARTIFACT_BUILD" "$env" "$outputs" "$deps" "$tmp" || return
-		artifacts_store "$artifact_name" "$outputs" "$tmp" "$build_hash" "$recipients" || return
+		artifacts_run "$artifact_name" build "$ARTIFACT_BUILD" "$env" "$outputs" "$deps" "$tmp" "$host_name" || return
+		artifacts_store "$artifact_name" "$outputs" "$tmp" "$build_hash" "$recipients" "$secret_fs_recipient" || return
 		;;
 	esac
 }
 
-# artifacts_recipient DIR prints the age recipient of the host whose directory is
-# DIR, from its SSH host public key.
+# artifacts_recipient HOST_NAME prints the age recipient of the host HOST_NAME,
+# from the artifact with its key, which is built before those encrypted to it.
 artifacts_recipient() {
 	local file
-	for file in "$ARTIFACTS_FLAKE"/{private/,}"$1/fs/etc/ssh/ssh_host_ed25519_key.pub"; do
-		if [[ -e $file ]]; then
-			ssh-to-age -i "$file"
-			return
-		fi
-	done
-	echo >&2 "There's no SSH host public key in $1 to encrypt to"
-	return 1
+	file=$(node_age_recipient "$ARTIFACTS_FLAKE" "$1")
+	if [[ ! -e $file ]]; then
+		echo >&2 "Host $1 has no age key to encrypt to"
+		return 1
+	fi
+	cat "$file"
 }
 
 # artifacts_update_hosts ARTIFACT_NAME RECIPIENTS encrypts an artifact's secret
-# outputs to the hosts in RECIPIENTS, as OUTPUT:HOST:RECIPIENT, leaving the
+# outputs to the hosts in RECIPIENTS, as OUTPUT:HOST_NAME:RECIPIENT, leaving the
 # files that are already encrypted to the host's current key.
 artifacts_update_hosts() {
 	local artifact_name=$1
@@ -411,13 +455,14 @@ artifacts_build_hash() {
 	} | sha256sum | cut -d ' ' -f 1
 }
 
-# artifacts_run ARTIFACT_NAME build|check COMMAND ENV OUTPUTS DEPS DIR runs the
-# artifact's build command, which creates its outputs under DIR/outputs, or its
-# check phase, on its stored outputs, with the programs in ENV. DEPS are the
-# outputs the command interpolates, and DIR is an empty directory. If an output
-# can't be loaded, like when the master key isn't there, it exits instead of
-# returning, so that it isn't taken as a failed check, which replaces the
-# outputs.
+# artifacts_run ARTIFACT_NAME build|check COMMAND ENV OUTPUTS DEPS DIR HOST_NAME
+# runs the artifact's build command, which creates its outputs under DIR/outputs,
+# or its check phase, on its stored outputs, with the programs in ENV. DEPS are
+# the outputs the command interpolates, DIR is an empty directory, and HOST_NAME,
+# which the command gets as hostName, is the one the artifact is for, if any. If
+# an output can't be loaded, like when the master key isn't there, it exits
+# instead of returning, so that it isn't taken as a failed check, which replaces
+# the outputs.
 artifacts_run() {
 	local artifact_name=$1
 	local mode=$2
@@ -426,11 +471,12 @@ artifacts_run() {
 	local outputs=$5
 	local deps=$6
 	local dir=$7
+	local host_name=$8
 
 	mkdir "$dir/outputs" "$dir/work"
 
 	local entry output kind path
-	local vars=()
+	local vars=(${host_name:+"hostName=$host_name"})
 	for entry in $outputs; do
 		output=${entry%:*}
 		kind=${entry#*:}
@@ -473,30 +519,49 @@ artifacts_load() {
 	local output=$2
 	local kind=$3
 
-	local path
-	path=$ARTIFACTS_FLAKE/$(artifacts_path "$artifact_name" "$output" "$kind")
-	if [[ $kind != secret ]]; then
+	local path path_in_flake
+	path_in_flake=$(artifacts_path "$artifact_name" "$output" "$kind")
+	path=$ARTIFACTS_FLAKE/$path_in_flake
+	if [[ $kind != @(secret|fs|private-fs|secret-fs) ]]; then
 		echo "$path"
 		return
 	fi
 	local tmp
 	tmp=$(mktemp -d) || return
+	if [[ $kind = @(fs|private-fs|secret-fs) ]]; then
+		local file key='' host_dir=${artifact_host_dirs[$artifact_name]-}
+		if [[ -n $host_dir ]]; then
+			key=$(node_age_key "$ARTIFACTS_FLAKE" "$host_dir") || return
+		fi
+		while IFS= read -r file; do
+			file=${file#"$path_in_flake/"}
+			mkdir -p "$(dirname "$tmp/$file")"
+			if [[ $kind = secret-fs ]]; then
+				node_decrypt "$key" "$path/$file" "$tmp/$file" || return
+			else
+				cp "$path/$file" "$tmp/$file" || return
+			fi
+		done < <(artifacts_root_files "$ARTIFACTS_FLAKE/$ARTIFACTS_PRIVATE_RESULTS/$artifact_name/artifact.json" "$output")
+		echo "$tmp"
+		return
+	fi
 	sops_artifact decrypt --output "$tmp/$output" "$path" || return
 	echo "$tmp/$output"
 }
 
 # artifacts_store ARTIFACT_NAME OUTPUTS DIR HASH RECIPIENTS keeps the outputs a
 # build created under DIR/outputs, in place of the artifact's previous ones, and
-# records what they were built from. RECIPIENTS is which hosts each secret
-# output is encrypted to, as OUTPUT:HOST:RECIPIENT. The other hosts' files are
-# removed, since they have the previous secret, and are encrypted again when
-# those hosts are built.
+# records what they were built from. RECIPIENTS is which hosts each secret output
+# is encrypted to, as OUTPUT:HOST_NAME:RECIPIENT. The other hosts' files are
+# removed, since they have the previous secret, and are encrypted again when those
+# hosts are built.
 artifacts_store() {
 	local artifact_name=$1
 	local outputs=$2
 	local dir=$3
 	local build_hash=$4
 	local recipients=$5
+	local secret_fs_recipient=$6
 
 	# Everything that can fail comes before the previous outputs are removed.
 	# What's to be stored is put under DIR/data first, by its path in the flake.
@@ -504,7 +569,10 @@ artifacts_store() {
 	mkdir -p "$dir/data/$results_dir"
 	local record
 	record=$(jq -n --arg hash "$build_hash" '{hash: $hash, outputs: {}}')
-	local entry output kind src path host_name recipient id
+	# The files of the previous fs, private-fs and secret-fs outputs.
+	local previous
+	previous=$(artifacts_root_files "$ARTIFACTS_FLAKE/$results_dir/artifact.json")
+	local entry output kind src path host_name recipient id file files mode roots=()
 	for entry in $outputs; do
 		output=${entry%:*}
 		kind=${entry#*:}
@@ -513,7 +581,7 @@ artifacts_store() {
 			echo >&2 "The secret output $output of artifact $artifact_name must be a file, use an output for each file"
 			return 1
 		fi
-		if [[ $kind = fs && ! -d $src ]]; then
+		if [[ $kind = *fs && ! -d $src ]]; then
 			echo >&2 "The build command of artifact $artifact_name didn't create the directory \$$output, which must have files where they go on a node, like \$$output/etc/foo"
 			return 1
 		fi
@@ -528,6 +596,46 @@ artifacts_store() {
 		if [[ $kind = secret ]]; then
 			id=id:$(uuidgen | tr '[:upper:]' '[:lower:]')
 			artifacts_encrypt "$src" "$dir/data/$path" "$ARTIFACTS_FLAKE/$path" || return
+		elif [[ $kind = @(fs|private-fs|secret-fs) ]]; then
+			if [[ $kind = secret-fs ]]; then
+				id=id:$(uuidgen | tr '[:upper:]' '[:lower:]')
+			else
+				id=sha256:$(artifacts_output_hash "$src") || return
+			fi
+			roots+=("$path")
+			files=''
+			while IFS= read -r -d '' file; do
+				if [[ ! -f $src/$file || -L $src/$file || $file = *[[:space:]]* ]]; then
+					echo >&2 "\$$output/$file, which the build command of artifact $artifact_name created, must be a file without spaces in its path, since it's committed"
+					return 1
+				fi
+				if [[ -e $dir/data/$path/$file ]]; then
+					echo >&2 "Two outputs of artifact $artifact_name create $path/$file"
+					return 1
+				fi
+				if [[ -e $ARTIFACTS_FLAKE/$path/$file && $'\n'$previous$'\n' != *$'\n'"$path/$file"$'\n'* ]]; then
+					echo >&2 "Artifact $artifact_name creates $path/$file, which exists but isn't from it"
+					return 1
+				fi
+				mkdir -p "$(dirname "$dir/data/$path/$file")"
+				if [[ $kind = secret-fs ]]; then
+					# In the format of its name, which is how it's decrypted.
+					(
+						umask 077
+						sops --config "$(find_sops_config "$ARTIFACTS_FLAKE")" --encrypt ${secret_fs_recipient:+--age "$secret_fs_recipient"} --filename-override "$ARTIFACTS_FLAKE/$path/$file" \
+							--output "$dir/data/$path/$file" "$src/$file"
+					) || return
+				else
+					# The modes git keeps.
+					mode=644
+					if [[ -x $src/$file ]]; then
+						mode=755
+					fi
+					install -m "$mode" "$src/$file" "$dir/data/$path/$file" || return
+				fi
+				files+=" $path/$file"
+			done < <(find "$src" ! -type d -printf '%P\0')
+			record=$(jq --arg o "$output" --arg files "$files" '.files[$o] = ($files | split(" ") | map(select(. != "")))' <<<"$record")
 		else
 			id=sha256:$(artifacts_output_hash "$src") || return
 			mv "$src" "$dir/data/$path" || return
@@ -544,11 +652,19 @@ artifacts_store() {
 	mkdir -p "${path%/*}"
 	printf '%s\n' "$record" >"$path"
 
-	# If artifact.json is with committed outputs, it's last, so that if this is
-	# interrupted, the others aren't taken as up to date.
+	# If this is interrupted, the outputs aren't taken as up to date: artifact.json
+	# is the last of the committed ones, and the files put among a host's, which
+	# aren't with it, are missing until the end.
+	for file in $previous; do
+		rm -f "$ARTIFACTS_FLAKE/$file"
+	done
 	for path in {build/,}"artifacts/results/$artifact_name" "$results_dir"; do
 		mkdir -p "$dir/data/$path"
 		artifacts_replace "$dir/data/$path" "$ARTIFACTS_FLAKE/$path" || return
+	done
+	for path in "${roots[@]}"; do
+		mkdir -p "$ARTIFACTS_FLAKE/$path"
+		cp -R "$dir/data/$path/." "$ARTIFACTS_FLAKE/$path/" || return
 	done
 	rm -rf "$dir"
 }

@@ -10,7 +10,7 @@ let
     };
     flakePath = userFlake.outPath;
   };
-  inherit (outputs.nixverse) nodes getFSEntries;
+  inherit (outputs.nixverse) nodes;
 in
 {
   node0 = {
@@ -60,11 +60,15 @@ in
       groupNode0 = 1;
     };
   };
-  fsEntries = {
-    expr = getFSEntries [ "node0" "groupNode0" ];
-    expected = ''
-      node0,nodes/group0/nodes/sub0/nodes/node0
-      groupNode0,nodes/group0/nodes/groupNode0
-    '';
+  # Where a node's files are, in the flake.
+  dirs = {
+    expr = {
+      node0 = nodes.node0.dir;
+      groupNode0 = nodes.groupNode0.dir;
+    };
+    expected = {
+      node0 = "nodes/group0/nodes/sub0/nodes/node0";
+      groupNode0 = "nodes/group0/nodes/groupNode0";
+    };
   };
 }

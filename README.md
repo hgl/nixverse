@@ -281,10 +281,10 @@ There are many such solutions for Nix. You can use any one you like. Nixverse pr
 
 A few things need to exist before `sops-nix` can be used:
 
-Create a master age key for `sops`:
+Create a master age key for `sops`, a post-quantum one:
 
 ```
-age-keygen -o ~/.config/sops/age/keys.txt
+age-keygen -pq -o ~/.config/sops/age/keys.txt
 ```
 
 Add the displayed public key to a `.sops.yaml` file in your flake root:
@@ -313,8 +313,8 @@ nodes:
 Save and exit the editor and Nixverse will:
 
 1. Encrypt each value in the file with the master age key, saved to `secrets.yaml` in the flake root. The keys stay readable.
-1. For each node eventually contains any secret, generate a SSH host key in its directory. In this case it's `router1` and `router2`.
-1. Encrypt each node's secrets with the SSH host key, saved to `secrets/default.yaml` in the node's directory.
+1. For each node eventually contains any secret, generate an age key. In this case it's `router1` and `router2`.
+1. Encrypt each node's secrets with its age key, saved to `secrets/default.yaml` in the node's directory.
 1. Import the `sops-nix` module and set `sops.defaultSopsFile` to that file.
 
 At runtime, `sops-nix` will write the password to a file, which will be be loaded into `pppd`:
@@ -503,7 +503,7 @@ Now we’re ready to install the configured NixOS to all machines in parallel.
 $ nix run . node install servers routers
 ```
 
-This command will partition each disk, transfer all required packages and the generated ssh host keys, and activate the full configuration — all in one shot.
+This command will partition each disk, transfer all required packages and the generated host keys, and activate the full configuration — all in one shot.
 
 And that’s it. Four freshly installed machines, fully configured, secrets encrypted, users provisioned, ready to rock and roll.
 

@@ -9,10 +9,6 @@
     assert lib.assertMsg (lib.hasAttr nodeName nodes) "Unknown node ${nodeName}";
     assert lib.assertMsg (nodes.${nodeName}.type == "host") "${nodeName} is a group, not a node";
     true;
-  getNodesMakefile =
-    nodeNames: lib.concatLines (map (nodeName: "$(eval $(call DefineNode,${nodeName}))") nodeNames);
-  getFSEntries =
-    nodeNames: lib.concatLines (map (nodeName: "${nodeName},${nodes.${nodeName}.dir}") nodeNames);
   getNodeInstallCommands =
     {
       nodeNames,

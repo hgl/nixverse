@@ -20,6 +20,17 @@ let
       };
       inherit (userNodes) nodes nodesBy;
     };
+  # Those that are built, by the name they're kept by: the shared ones, and those
+  # for each host of the others.
+  getLeafArtifacts =
+    artifacts:
+    lib.concatMapAttrs (
+      name: artifact:
+      if artifact ? hosts then
+        lib.mapAttrs' (_: forHost: lib.nameValuePair forHost.name forHost) artifact.hosts
+      else
+        lib.optionalAttrs (artifact.type == "artifact") { ${name} = artifact; }
+    ) artifacts;
 in
 {
   # What artifacts_gc keeps, as a string of words: the name of each artifact, and
@@ -27,7 +38,7 @@ in
   getUsedArtifacts =
     system:
     toString (
-      lib.attrNames (lib.filterAttrs (_: artifact: artifact.type == "artifact") (getArtifacts system))
+      lib.attrNames (getLeafArtifacts (getArtifacts system))
       ++ lib.mapAttrsToList (
         name: outputs:
         lib.mapAttrsToList (
@@ -51,49 +62,88 @@ in
     let
       pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
       artifacts = getArtifacts system;
-      leafArtifacts = lib.filterAttrs (_: artifact: artifact.type == "artifact") artifacts;
-      # Each group, with the names of the artifacts under it.
-      artifactGroups = lib.mapAttrs (_: group: lib.attrNames group.artifacts) (
-        lib.filterAttrs (_: artifact: artifact.type == "artifact-group") artifacts
-      );
+      leafArtifacts = getLeafArtifacts artifacts;
+      # Each group, with the names of the artifacts under it, and each artifact
+      # with separate outputs for each host, with the names of those.
+      artifactGroups = lib.mapAttrs (
+        name: artifact: lib.attrNames (getLeafArtifacts (artifact.artifacts or { ${name} = artifact; }))
+      ) (lib.filterAttrs (_: artifact: artifact.type == "artifact-group" || artifact ? hosts) artifacts);
       hostNames = getHostNames nodeNames;
       # The secret outputs each host looked at uses.
       hostSecrets = lib.genAttrs hostNames (
         hostName: lib'.getArtifactSecrets userNodes.nodesBy.hosts.${hostName}.config
       );
-      # The fs outputs each host looked at uses, as NAME/OUTPUT.
+      isFS =
+        kind:
+        lib.elem kind [
+          "build-fs"
+          "fs"
+          "private-fs"
+          "secret-fs"
+        ];
+      # The *fs outputs each host looked at uses, as NAME/OUTPUT.
       hostFSOutputs = lib.genAttrs hostNames (
         hostName:
         let
           paths = map toString (userNodes.nodesBy.hosts.${hostName}.config.system.extraDependencies or [ ]);
+          uses = lib.concatMap (
+            artifact:
+            map (output: "${artifact.name}/${output}") (
+              lib.filter (
+                output: isFS artifact.outputs.${output} && lib.elem (toString artifact.${output}) paths
+              ) (lib.attrNames artifact.outputs)
+            )
+          ) (lib.attrValues leafArtifacts);
+          hostNameOf = use: leafArtifacts.${dirOf use}.hostName;
+          others = lib.filter (use: hostNameOf use != null && hostNameOf use != hostName) uses;
+          other = lib.head others;
         in
-        lib.concatMap (
-          artifact:
-          map (output: "${artifact.name}/${output}") (
-            lib.filter (
-              output: artifact.outputs.${output} == "fs" && lib.elem (toString artifact.${output}) paths
-            ) (lib.attrNames artifact.outputs)
-          )
-        ) (lib.attrValues leafArtifacts)
+        assert lib.assertMsg (others == [ ])
+          "Host ${hostName} has artifact ${dirOf other} in system.extraDependencies, but it's for host ${hostNameOf other}";
+        uses
       );
-      # Each output but local and fs ones, by what its path refers to in a string's
+      # Those not kept with the host's own files, with their kinds, for
+      # node_files.
+      hostOtherOutputs = lib.mapAttrs (
+        _: uses:
+        lib.concatMap (
+          use:
+          let
+            artifact = leafArtifacts.${dirOf use};
+            kind = artifact.outputs.${baseNameOf use};
+          in
+          lib.optional (artifact.hostName == null || kind == "build-fs") "${use}:${kind}"
+        ) uses
+      ) hostFSOutputs;
+      # Each output with a path, by what its path refers to in a string's
       # context: the derivation, or for a built public one, the store path of
       # its files. While building, the output's files are elsewhere, so its
       # path is never built.
       outputPaths = lib.listToAttrs (
         lib.concatMap (
           artifact:
-          lib.mapAttrsToList (
-            output: kind:
-            let
-              inherit (artifact.${output}) path;
-            in
-            lib.nameValuePair (lib.head (lib.attrNames (builtins.getContext path))) {
-              inherit (artifact) name;
-              inherit output kind;
-              path = builtins.unsafeDiscardStringContext path;
-            }
-          ) (lib.filterAttrs (_: kind: kind != "local" && kind != "fs") artifact.outputs)
+          lib.mapAttrsToList
+            (
+              output: kind:
+              let
+                inherit (artifact.${output}) path;
+              in
+              lib.nameValuePair (lib.head (lib.attrNames (builtins.getContext path))) {
+                inherit (artifact) name;
+                inherit output kind;
+                path = builtins.unsafeDiscardStringContext path;
+              }
+            )
+            (
+              lib.filterAttrs (
+                _: kind:
+                !(lib.elem kind [
+                  "build"
+                  "build-fs"
+                  "secret-fs"
+                ])
+              ) artifact.outputs
+            )
         ) (lib.attrValues leafArtifacts)
       );
       # The outputs a command interpolates, from its string context, the way a
@@ -149,21 +199,45 @@ in
       # A shell word in a recipe, where make expands $.
       word = s: lib.replaceStrings [ "$" ] [ "$$" ] (lib.escapeShellArg s);
       words = list: word (toString list);
-      depWords = map (dep: "${dep.name}:${dep.output}:${dep.kind}");
+      depWords = deps: map (dep: "${dep.name}:${dep.output}:${dep.kind}") deps;
       rule =
         name: artifact:
         let
           deps = usedOutputs artifact.buildCommand;
           checkDeps = lib.optionals (artifact.checkPhase != null) (usedOutputs artifact.checkPhase);
-          # The outputs each host looked at uses, with the host's directory.
-          hosts = lib.concatLists (
+          # The outputs each host looked at uses.
+          hostUses = lib.concatLists (
             lib.mapAttrsToList (
               hostName: secrets:
-              map (secret: "${secret.output}:${hostName}:${nodes.${hostName}.dir}") (
-                lib.filter (secret: secret.name == name) secrets
-              )
+              map (secret: {
+                inherit hostName;
+                inherit (secret) output;
+              }) (lib.filter (secret: secret.name == name) secrets)
             ) hostSecrets
           );
+          hosts = map (use: "${use.output}:${use.hostName}") hostUses;
+          # The name of the host its secret-fs outputs are encrypted to, other
+          # than that host's key itself.
+          secretFSHostNames = lib.optional (
+            artifact.hostName != null
+            && lib.elem "secret-fs" (lib.attrValues artifact.outputs)
+            && name != "age-key-${artifact.hostName}"
+          ) artifact.hostName;
+          prerequisites = lib.remove name (
+            lib.unique (
+              map (dep: dep.name) (deps ++ checkDeps)
+              # The key of each host it's encrypted to.
+              ++ map (hostName: "age-key-${hostName}") (map (use: use.hostName) hostUses ++ secretFSHostNames)
+            )
+          );
+          # The directories of the hosts it and what it interpolates are for.
+          hostDirs = lib.concatMap (
+            name:
+            let
+              inherit (leafArtifacts.${name}) hostName;
+            in
+            lib.optional (hostName != null) "[${name}]=${word nodes.${hostName}.dir}"
+          ) ([ name ] ++ prerequisites);
           env = pkgs.buildEnv {
             name = "artifact-env-${name}";
             paths = artifact.nativeBuildInputs;
@@ -181,6 +255,7 @@ in
           ]
           ++ lib.optional (deps != [ ]) "--deps ${words (depWords deps)}"
           ++ lib.optional (checkDeps != [ ]) "--check-deps ${words (depWords checkDeps)}"
+          ++ lib.optional (artifact.hostName != null) "--host-name ${word artifact.hostName}"
           ++ lib.optional (hosts != [ ]) "--hosts ${words hosts}";
           # A command reaches the recipe through a variable make doesn't
           # expand, private so that the artifact's prerequisites don't get it.
@@ -196,10 +271,9 @@ in
           command "ARTIFACT_CHECK" "check" artifact.checkPhase
         )
         + ''
-          ${toString (
-            [ "${name}:" ] ++ lib.remove name (lib.unique (map (dep: dep.name) (deps ++ checkDeps)))
-          )}
+          ${toString ([ "${name}:" ] ++ prerequisites)}
           ${"\t"}. ${../share}/utils.sh
+          ${"\t"}declare -A artifact_host_dirs=(${toString hostDirs})
           ${"\t"}artifacts_process ${name} \
           ${lib.concatMapStringsSep " \\\n" (option: "\t\t${option}") options}
         '';
@@ -212,9 +286,18 @@ in
           lib.attrNames (
             lib.filterAttrs (
               name: artifact:
-              nodeNames == [ ]
-              || lib.any (kind: kind != "fs") (lib.attrValues artifact.outputs)
-              || lib.any (use: dirOf use == name) (lib.concatLists (lib.attrValues hostFSOutputs))
+              let
+                kinds = lib.attrValues artifact.outputs;
+                used =
+                  lib.any (use: dirOf use == name) (lib.concatLists (lib.attrValues hostFSOutputs))
+                  || lib.any (secret: secret.name == name) (lib.concatLists (lib.attrValues hostSecrets));
+              in
+              used
+              # The files of one for a host are put among the host's own, which are
+              # all copied to it.
+              ||
+                !(artifact.hostName != null && lib.any isFS kinds)
+                && (nodeNames == [ ] || lib.any (kind: !isFS kind) kinds)
             ) leafArtifacts
           );
     in
@@ -235,7 +318,7 @@ in
       ${"\t"}artifacts_stage
       ${lib.concatMapStrings (
         hostName:
-        "\tartifacts_copy_fs ${hostName} ${word nodes.${hostName}.dir} ${words hostFSOutputs.${hostName}}\n"
+        "\tnode_files ${hostName} ${word nodes.${hostName}.dir} ${words hostOtherOutputs.${hostName}}\n"
       ) hostNames}
       ${lib.concatStringsSep "\n" (lib.mapAttrsToList rule leafArtifacts)}'';
 }

@@ -2,6 +2,6 @@
 { mkArtifact }:
 mkArtifact {
   name = "local";
-  outputs.file = "local";
+  outputs.file = "build";
   buildCommand = "echo local >$file";
 }

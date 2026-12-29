@@ -11,7 +11,6 @@
   gnutar,
   openssh,
   sops,
-  ssh-to-age,
   jq,
   rsync,
   nixos-anywhere,
@@ -35,8 +34,6 @@ runCommand "nixverse"
     mkdir -p $out/{bin,share}
     cp -r ${./share} $out/share/nixverse
 
-    substituteInPlace $out/share/nixverse/Makefile \
-      --subst-var-by out $out
     substitute ${./nixverse.sh} $out/bin/nixverse \
       --subst-var-by shell ${lib.getExe bash} \
       --subst-var-by out $out \
@@ -53,7 +50,6 @@ runCommand "nixverse"
             gnutar
             openssh
             sops
-            ssh-to-age
             jq
             rsync
             nixos-anywhere

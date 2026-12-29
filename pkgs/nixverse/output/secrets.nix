@@ -3,20 +3,8 @@
   nodes,
 }:
 {
-  getSecretsMakefile =
-    nodeNames:
-    lib.concatLines (
-      map (
-        nodeName:
-        let
-          node = nodes.${nodeName};
-        in
-        "$(eval $(call DefineNodeSecrets,${nodeName},${node.dir}))"
-      ) nodeNames
-      ++ [
-        "$(eval $(call DefineNodesSecrets,${toString nodeNames}))"
-      ]
-    );
+  # For each host, a directory for encrypt_nodes_secrets, with its secrets, and
+  # its directory in the flake.
   getNodesSecrets =
     secrets: nodeNames:
     let
@@ -36,6 +24,7 @@
           attrs;
     in
     lib.genAttrs nodeNames (nodeName: {
+      inherit (nodes.${nodeName}) dir;
       "secrets.json" = builtins.toJSON (removeHiddenSecrets (secrets.nodes.${nodeName}));
     });
 }

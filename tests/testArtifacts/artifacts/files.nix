@@ -2,9 +2,13 @@
 { mkArtifact }:
 mkArtifact {
   name = "files";
-  outputs.out = "fs";
+  outputs = {
+    out = "build-fs";
+    open = "fs";
+  };
   buildCommand = ''
-    mkdir -p $out/etc
+    mkdir -p {$out,$open}/etc
     echo data >$out/etc/files.conf
+    echo data >$open/etc/open.conf
   '';
 }

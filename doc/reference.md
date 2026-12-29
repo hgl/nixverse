@@ -32,6 +32,7 @@ Table of Contents
    1. [Sops Secrets and Cascading](#sops-secrets-and-cascading)
    1. [Sharing a Secret between Nodes](#sharing-a-secret-between-nodes)
    1. [Encrypting and Decrypting Files](#encrypting-and-decrypting-files)
+   1. [Host Keys](#host-keys)
    1. [Generating Files with Artifacts](#generating-files-with-artifacts)
 1. [Private Configurations and Secrets](#private-configurations-and-secrets)
 1. [The `nixverse` Command Line Tool](#the-nixverse-command-line-tool)
@@ -902,10 +903,9 @@ Where `<age public key>` corresponds to a private key in your `keys.txt` file (r
 
 Run `nixverse secrets edit`, the `secrets.yaml` file in the flake directory will be decrypted and open in your text editor. This file contains all secrets for all nodes and groups. Its `nodes` key contains an object with node and group names as the keys, each has sops secrets as values.
 
-After you save the file and exit your editor, each value in `secrets.yaml` will be encrypted with your age public key, with the keys staying readable, and for each listed node, these files will be created automatically in its directory:
+After you save the file and exit your editor, each value in `secrets.yaml` will be encrypted with your age public key, with the keys staying readable, and for each listed node, this file will be created automatically in its directory:
 
-- `secrets/default.yaml`: this file only contains the secrets nesting under the node and its ancestor groups, deeply merged and encrypted. The merging order is the same as the meta configuration. It's encrypted with the node's public ssh host key, so a node can't read the secrets of the others.
-- The node's public and private ed25519 ssh host key: the private key will be encrypted with your age public key, and the unencrypted private key is saved to the corrensponding node directory in the flake directory's `build` directory, which should be ignored by git. The unencrypted private key will be automatically generated from the encrypted private key if it's missing. You should commit the public key and the encrypted private key.
+- `secrets/default.yaml`: this file only contains the secrets nesting under the node and its ancestor groups, deeply merged and encrypted. The merging order is the same as the meta configuration. It's encrypted to the node's own age key (see [Host Keys](#host-keys)), so a node can't read the secrets of the others.
 
 A key starting with `_` isn't written to the nodes' files.
 
@@ -962,11 +962,33 @@ Then assign it to the nodes using it in a `secrets.nix` file next to `secrets.ya
 
 ### Encrypting and Decrypting Files
 
-You can use `nixverse secrets encrypt` and `nixverse secrets decrypt` to encrypt/decrypt a file. If the file lives in a node directory, it's encrypted/decrypted with node's ssh public/private host key, otherwise it's encrypted/decrypted with your age public/private key. The node's ssh host keys will be generate automatically if they don't exist.
-
-When you use `nixverse node deploy` and `nixverse node install` to deploy/install nodes, the corresponding ssh host keys will automatically be copied to each node.
+You can use `nixverse secrets encrypt` and `nixverse secrets decrypt` to encrypt/decrypt a file with your age key, or with `--node <name>`, with a node's.
 
 The `sops-nix` module is automatically imported if the flake has its input. If a node's directory contains the `secrets/default.yaml` file, `sops.defaultSopsFile` points to it.
+
+### Host Keys
+
+A NixOS node that defines any sops-nix secret gets two keys, generated the first time it's built and kept as [artifacts](#generating-files-with-artifacts):
+
+- `age-key`: a post-quantum age key, which everything only meant for the node is encrypted to. `sops.age.keyFile` points to it.
+- `ssh-host-key`: its SSH host key, a post-quantum one, of type `ssh-mldsa44-ed25519`, which OpenSSH supports since 10.6. Its public key is `${my.artifacts.ssh-host-key.hosts.<node>.pubkey.path}/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, for `programs.ssh.knownHosts` for example. For the node to use no other, only list `/etc/ssh/ssh_host_mldsa44_ed25519_key` in `services.openssh.hostKeys`.
+
+Both are kept in the node's `secrets/fs` directory, and the SSH host key's public key in its `fs` directory. They're copied to the node when installing or deploying it, before it activates, to `/etc/sops/age/key.txt` and `/etc/ssh`. For a node without secrets, ask for them with:
+
+```nix
+# nodes/web-server/configuration.nix
+{ my, ... }:
+{
+  system.extraDependencies = [
+    my.artifacts.age-key
+    my.artifacts.ssh-host-key
+  ];
+}
+```
+
+The age key is encrypted to the master keys. Everything else of the node, including its SSH host key, is encrypted to the age key.
+
+To replace a node's SSH host key, remove its file in `secrets/fs`, and deploy the node. To replace its age key, do the same with the age key's file, but since nothing can open what's encrypted to it anymore, first decrypt your own files in `secrets/fs` to encrypt them again afterwards, and remove those generated by artifacts, like the SSH host key, to have them generated anew.
 
 ### Generating Files with Artifacts
 
@@ -1029,13 +1051,42 @@ mkArtifact {
 
 Each output is one of these kinds:
 
-| Kind      | What it is                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `public`  | A file or a directory, committed as it is.                                                                                                        |
-| `private` | The same, but in the `private` directory.                                                                                                         |
-| `secret`  | A file, committed encrypted to the master keys in `.sops.yaml`, and again for each node using it, to only that node.                              |
-| `local`   | A file or a directory for using locally, never committed.                                                                                         |
-| `fs`      | A directory laid out like a root file system, never committed. Its files are copied to the nodes that have it in `system.extraDependencies`. |
+| Kind                                        | What it is                                                                                                                                                                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public`                                    | A file or a directory, committed as it is.                                                                                                                                                                                    |
+| `private`                                   | The same, but in the `private` directory, if there is one.                                                                                                                                                                    |
+| `secret`                                    | A file, committed encrypted to the master keys in `.sops.yaml`, and again for each node using it, to only that node.                                                                                                          |
+| `build`                                     | A file or a directory for using locally, never committed.                                                                                                                                                                     |
+| `fs`, `private-fs`, `secret-fs`, `build-fs` | A directory laid out like a root file system, whose files are copied to the nodes that have the output in `system.extraDependencies`. They're committed, or not, the way the kind before `-fs` is, and `fs` is like `public`. |
+
+Without a `private` directory, `private` and `private-fs` outputs are committed unencrypted in the flake itself, so make anything sensitive `secret` or `secret-fs`.
+
+An `fs` or `private-fs` output also has a `path`, a directory with only its files.
+
+An artifact made with `mkArtifact` is shared: every node using it gets the same outputs. To make separate ones for each node, use `mkHostArtifact`. It takes the same arguments, and `buildCommand` and `checkPhase` get the node's name as `$hostName`:
+
+```nix
+# artifacts/web-key.nix
+{ mkHostArtifact, openssl }:
+mkHostArtifact {
+  name = "web-key";
+  outputs = {
+    out = "secret-fs";
+    cert = "public";
+  };
+  nativeBuildInputs = [ openssl ];
+  buildCommand = ''
+    mkdir -p $out/etc/web
+    openssl req -x509 -newkey ed25519 -noenc -subj /CN=$hostName -keyout $out/etc/web/key -out $cert
+  '';
+}
+```
+
+A node uses it like any other, and gets its own: `my.artifacts.web-key`. Those of another node are in `hosts`, like `my.artifacts.web-key.hosts.web-server.cert.path`, but a node can't have another's secrets or files. `nixverse artifacts build` takes both `web-key`, for every node, and `web-key-web-server`.
+
+The files of the `fs`, `private-fs` and `secret-fs` outputs of such an artifact are kept with the node's own, in its `fs` and `secrets/fs` directories, and the secret ones are encrypted to the node's age key. Since everything there is copied to the node, an artifact with such an output is only built for the nodes that have it in `system.extraDependencies`, or by name. Nixverse never overwrites a file there that didn't come from the artifact. Those of a shared one are kept with its other outputs, the secret ones encrypted to the master keys.
+
+A file that can be made again, like something downloaded, can be `build-fs`. One that can't, like a key, should be committed.
 
 An artifact without `outputs` has one named `out`, which is `private` if it's defined in the `private` directory, and `public` otherwise.
 
@@ -1062,7 +1113,7 @@ Notice you can still refer to a private node configuration value, package or mod
 }
 ```
 
-`secrets.yaml` files and node ssh host keys, by default will be generated in the flake directory. But if the private directory exists, they will be generated inside it instead. `secrets.nix` can live in either, but not both.
+`secrets.yaml` files and node keys, by default will be generated in the flake directory. But if the private directory exists, they will be generated inside it instead. `secrets.nix` can live in either, but not both.
 
 ## The `nixverse` Command Line Tool
 

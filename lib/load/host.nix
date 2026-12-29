@@ -48,9 +48,9 @@ let
           inputs'
           nodes
           nodesBy
-          hostName
           ;
         inherit (configuration) pkgs;
+        currentHostName = hostName;
       };
     }
     // lib.optionalAttrs (lib.pathExists "${userFlakePath}/private") {
@@ -159,6 +159,18 @@ let
         };
       }
     ]
+    ++ lib.optional (inputs' ? sops-nix && os == "nixos") (
+      { lib, config, ... }:
+      lib.mkIf (config.sops.secrets != { }) {
+        # Its secrets are encrypted to its age key, which is copied to it
+        # before it activates (see artifacts/host-keys.nix).
+        system.extraDependencies = [
+          my.artifacts.age-key
+          my.artifacts.ssh-host-key
+        ];
+        sops.age.keyFile = lib.mkDefault "/etc/sops/age/key.txt";
+      }
+    )
     ++ lib.optional (secretsPaths != null) (
       assert lib.assertMsg (inputs' ? sops-nix)
         "Missing the flake input sops-nix-${channel}${
@@ -219,20 +231,6 @@ let
     assert lib.assertMsg (lib.length paths != 0) "Missing ${rawNode.path}/configuration.nix";
     paths;
   diskConfigPaths = lib.optionals (os == "nixos") (recursiveFindFiles "disk-config.nix");
-  sshHostKeyPath =
-    let
-      paths =
-        lib'.optionalPath "${rawNode.path}/secrets/fs/etc/ssh/ssh_host_ed25519_key"
-        ++ lib'.optionalPath "${rawNode.privatePath}/secrets/fs/etc/ssh/ssh_host_ed25519_key";
-      n = lib.length paths;
-      path = lib.head paths;
-    in
-    assert lib.assertMsg (n <= 1) "Both ${path} and ${lib.elemAt paths 1} exist, only one is allowed";
-    if n == 0 then
-      null
-    else
-      assert lib.assertMsg (lib.pathExists "${path}.pub") "Missing SSH host pubkey: ${path}";
-      path;
   secretsPaths =
     let
       paths =
@@ -302,7 +300,6 @@ lib.removeAttrs rawNode [
   inherit
     configuration
     diskConfigPaths
-    sshHostKeyPath
     my
     ;
   inherit (configuration) config pkgs graph;

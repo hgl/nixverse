@@ -116,12 +116,7 @@ cmd_node_install() {
 	# Build the artifacts first, so that the nodes' systems are evaluated with
 	# them.
 	artifacts_build "$flake" nodeNames "$@"
-
-	local sops_config
-	sops_config=$(find_sops_config "$flake")
-
-	local secrets_json
-	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
+	encrypt_nodes_secrets "$flake" "$@"
 
 	local dir
 	dir=$(
@@ -130,21 +125,12 @@ let
   inherit (flake.nixverse)
     lib
     getHostNames
-    getNodesMakefile
-    getSecrets
-    getSecretsMakefile
-    getFSEntries
     getNodeInstallCommands
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getHostNames inputNames;
-  secrets = getSecrets (builtins.fromJSON $secrets_json);
-  secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
-  "nodes.mk" = getNodesMakefile nodeNames;
-  "secrets.mk" = getSecretsMakefile secretsNodeNames;
-  fsEntries = getFSEntries nodeNames;
   "cmds.json" = builtins.toJSON (
     getNodeInstallCommands {
       inherit nodeNames;
@@ -158,16 +144,6 @@ EOF
 	)
 	# shellcheck disable=SC2064
 	trap_add "rm -r '$dir'" EXIT
-
-	local nproc
-	nproc=$(nproc)
-
-	set -- "${@/#/nodes/}"
-	SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-		-f @out@/share/nixverse/Makefile \
-		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-		-f <(fs_makefile <"$dir/fsEntries") \
-		"$@"
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }
@@ -226,12 +202,7 @@ cmd_node_build() {
 	# Build the artifacts first, so that the nodes' systems are evaluated with
 	# them.
 	artifacts_build "$flake" nodeNames "$@"
-
-	local sops_config
-	sops_config=$(find_sops_config "$flake")
-
-	local secrets_json
-	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
+	encrypt_nodes_secrets "$flake" "$@"
 
 	local dir
 	dir=$(
@@ -240,21 +211,12 @@ let
   inherit (flake.nixverse)
     lib
     getHostNames
-    getNodesMakefile
-    getSecrets
-    getSecretsMakefile
-    getFSEntries
     getNodeBuildCommands
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getHostNames inputNames;
-  secrets = getSecrets (builtins.fromJSON $secrets_json);
-  secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
-  "nodes.mk" = getNodesMakefile nodeNames;
-  "secrets.mk" = getSecretsMakefile secretsNodeNames;
-  fsEntries = getFSEntries nodeNames;
   "cmds.json" = builtins.toJSON (
     getNodeBuildCommands nodeNames
   );
@@ -263,16 +225,6 @@ EOF
 	)
 	# shellcheck disable=SC2064
 	trap_add "rm -r '$dir'" EXIT
-
-	local nproc
-	nproc=$(nproc)
-
-	set -- "${@/#/nodes/}"
-	SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-		-f @out@/share/nixverse/Makefile \
-		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-		-f <(fs_makefile <"$dir/fsEntries") \
-		"$@"
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }
@@ -377,12 +329,7 @@ cmd_node_deploy() {
 	# Build the artifacts first, so that the nodes' systems are evaluated with
 	# them.
 	artifacts_build "$flake" nodeNames "$@"
-
-	local sops_config
-	sops_config=$(find_sops_config "$flake")
-
-	local secrets_json
-	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
+	encrypt_nodes_secrets "$flake" "$@"
 
 	local dir
 	dir=$(
@@ -391,21 +338,12 @@ let
   inherit (flake.nixverse)
     lib
     getHostNames
-    getNodesMakefile
-    getSecrets
-    getSecretsMakefile
-    getFSEntries
     getNodeDeployCommands
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getHostNames inputNames;
-  secrets = getSecrets (builtins.fromJSON $secrets_json);
-  secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
-  "nodes.mk" = getNodesMakefile nodeNames;
-  "secrets.mk" = getSecretsMakefile secretsNodeNames;
-  fsEntries = getFSEntries nodeNames;
   "cmds.json" = builtins.toJSON (
     getNodeDeployCommands {
       inherit nodeNames;
@@ -422,16 +360,6 @@ EOF
 	)
 	# shellcheck disable=SC2064
 	trap_add "rm -r '$dir'" EXIT
-
-	local nproc
-	nproc=$(nproc)
-
-	set -- "${@/#/nodes/}"
-	SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-		-f @out@/share/nixverse/Makefile \
-		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-		-f <(fs_makefile <"$dir/fsEntries") \
-		"$@"
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }
@@ -557,11 +485,8 @@ cmd_node_rsync() {
 	local flake
 	flake=$(find_flake)
 
-	local sops_config
-	sops_config=$(find_sops_config "$flake")
-
-	local secrets_json
-	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
+	artifacts_build "$flake" nodeNames "$@"
+	encrypt_nodes_secrets "$flake" "$@"
 
 	local dir
 	dir=$(
@@ -570,21 +495,12 @@ let
   inherit (flake.nixverse)
     lib
     getHostNames
-    getNodesMakefile
-    getSecrets
-    getSecretsMakefile
-    getFSEntries
     getNodeRsyncCommands
     ;
   inputNames = lib.splitString " " "$*";
   nodeNames = getHostNames inputNames;
-  secrets = getSecrets (builtins.fromJSON $secrets_json);
-  secretsNodeNames = lib.intersectLists nodeNames secrets.nodeNames;
 in
 {
-  "nodes.mk" = getNodesMakefile nodeNames;
-  "secrets.mk" = getSecretsMakefile secretsNodeNames;
-  fsEntries = getFSEntries nodeNames;
   "cmds.json" = builtins.toJSON (
     getNodeRsyncCommands nodeNames "$flake" "@out@"
   );
@@ -593,16 +509,6 @@ EOF
 	)
 	# shellcheck disable=SC2064
 	trap_add "rm -r '$dir'" EXIT
-
-	local nproc
-	nproc=$(nproc)
-
-	set -- "${@/#/nodes/}"
-	SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-		-f @out@/share/nixverse/Makefile \
-		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-		-f <(fs_makefile <"$dir/fsEntries") \
-		"$@"
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }
@@ -875,52 +781,7 @@ cmd_secrets_edit() {
 	if [[ $status != 0 && $status != 200 ]]; then
 		return "$status"
 	fi
-	local secrets_json
-	secrets_json=$(decrypt_secrets "$sops_config" "$secrets_yaml")
-
-	local dir
-	dir=$(
-		umask a=,u=rw
-		eval_flake --write "$flake" <<EOF
-let
-  inherit (flake.nixverse)
-    getNodesMakefile
-    getSecrets
-    getSecretsMakefile
-    getNodesSecrets
-    ;
-  secrets = getSecrets (builtins.fromJSON $secrets_json);
-in
-{
-  "nodes.mk" = getNodesMakefile secrets.nodeNames;
-  "secrets.mk" = getSecretsMakefile secrets.nodeNames;
-  targets = toString (map (name: "nodes/\${name}") secrets.nodeNames);
-  "secrets.json" = builtins.toJSON secrets.config;
-  nodes = getNodesSecrets secrets.config secrets.nodeNames;
-}
-EOF
-	)
-	# shellcheck disable=SC2064
-	trap_add "rm -r '$dir'" EXIT
-
-	mkdir -p "$flake/build"
-	mv "$dir/secrets.json" "$flake/build/secrets.json"
-
-	local f
-	for f in "$dir"/nodes/*/secrets.json; do
-		mkdir -p "$(dirname "build${f#"$dir"}")"
-		mv "$f" "build${f#"$dir"}"
-	done
-
-	local nproc
-	nproc=$(nproc)
-	local targets
-	targets=$(<"$dir/targets")
-	# shellcheck disable=SC2086
-	SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-		-f @out@/share/nixverse/Makefile \
-		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-		$targets
+	encrypt_nodes_secrets "$flake"
 }
 
 cmd_help_secrets_encrypt() {
@@ -931,7 +792,7 @@ Encrypt the file using the master age pubkey.
 If <file> is -, encrypt the stdin.
 
 Options:
-  -n, --node <name>       encrypt using the node's SSH host key instead
+  -n, --node <name>       encrypt using the node's age pubkey instead
   --in-type <type>        type of the input file: yaml, json, binary or dotenv
   --out-type <type>       type of the output file: yaml, json, binary or dotenv
   -i, --in-place          encrypt the file in-place
@@ -1014,42 +875,22 @@ cmd_secrets_encrypt() {
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
 
-	local pubkey=''
+	local recipient=''
 	if [[ -n $node_name ]]; then
-		pubkey=build/nodes/$node_name/age.pubkey
-		local dir
-		dir=$(
-			eval_flake --write "$flake" <<EOF
+		eval_flake "$flake" >/dev/null <<EOF
 let
-  inherit (flake.nixverse)
-    validNodeName
-    getNodesMakefile
-    getSecretsMakefile
-	;
-  nodeName = "$node_name";
+  inherit (flake.nixverse) validNodeName;
 in
-assert validNodeName nodeName;
-{
-  "nodes.mk" = getNodesMakefile [ nodeName ];
-  "secrets.mk" = getSecretsMakefile [ nodeName ];
-}
+assert validNodeName "$node_name";
+""
 EOF
-		)
-		# shellcheck disable=SC2064
-		trap_add "rm -r '$dir'" EXIT
-
-		local nproc
-		nproc=$(nproc)
-
-		SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-			-f @out@/share/nixverse/Makefile \
-			-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-			"$pubkey"
+		artifacts_build "$flake" names "age-key-$node_name"
+		recipient=$(<"$(node_age_recipient "$flake" "$node_name")")
 	fi
 
 	local args=(--indent "$indent")
-	if [[ -n $pubkey ]]; then
-		args+=(--age "$(<"$pubkey")")
+	if [[ -n $recipient ]]; then
+		args+=(--age "$recipient")
 	fi
 	if [[ -n $in_type ]]; then
 		args+=(--input-type "$in_type")
@@ -1076,7 +917,7 @@ Decrypt the file using the master age key.
 If <file> is -, decrypt the stdin.
 
 Options:
-  -n, --node <name>       decrypt using the node's SSH host key instead
+  -n, --node <name>       decrypt using the node's age key instead
   --in-type <type>        type of the input file: yaml, json, binary or dotenv
   -i, --in-place          decrypt the file in-place
   -o, --out <file>        output to <file> instead of stdout
@@ -1155,35 +996,19 @@ cmd_secrets_decrypt() {
 
 	local key=''
 	if [[ -n $node_name ]]; then
-		key=build/nodes/$node_name/age.key
-		local dir
-		dir=$(
-			eval_flake --write "$flake" <<EOF
+		local node_dir
+		node_dir=$(
+			eval_flake "$flake" <<EOF
 let
-  inherit (flake.nixverse)
-    validNodeName
-    getNodesMakefile
-    getSecretsMakefile
-    ;
+  inherit (flake.nixverse) nodes validNodeName;
   nodeName = "$node_name";
 in
 assert validNodeName nodeName;
-{
-  "nodes.mk" = getNodesMakefile [ nodeName ];
-  "secrets.mk" = getSecretsMakefile [ nodeName ];
-}
+nodes.\${nodeName}.dir
 EOF
 		)
-		# shellcheck disable=SC2064
-		trap_add "rm -r '$dir'" EXIT
-
-		local nproc
-		nproc=$(nproc)
-
-		SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" \
-			-f @out@/share/nixverse/Makefile \
-			-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
-			"$key"
+		artifacts_build "$flake" names "age-key-$node_name"
+		key=$(node_age_key "$flake" "$node_dir")
 	fi
 
 	local args=()
@@ -1206,7 +1031,7 @@ EOF
 		if [[ -z $key ]]; then
 			sops --config "$sops_config" --decrypt "${args[@]}" "$file"
 		else
-			SOPS_AGE_KEY=$(<"$key") sops --config "$sops_config" decrypt "${args[@]}" "$file"
+			SOPS_AGE_KEY=$key sops --config "$sops_config" decrypt "${args[@]}" "$file"
 		fi
 	)
 }
@@ -1265,15 +1090,8 @@ cmd_secrets_eval() {
 	local sops_config
 	sops_config=$(find_sops_config "$flake")
 
-	local nproc
-	nproc=$(nproc)
-
-	SOPS_CONFIG=$sops_config make -j $((nproc + 1)) -C "$flake" --silent \
-		-f @out@/share/nixverse/Makefile \
-		build/secrets.json
-
 	local secrets_json
-	secrets_json=$(json_to_nix_string <"$flake/build/secrets.json")
+	secrets_json=$(decrypt_secrets --flake "$flake" "$sops_config")
 
 	eval_flake . <<EOF
 let
@@ -1281,7 +1099,7 @@ let
   my = {
     inherit (flake) lib;
     inherit (flake.nixverse) inputs nodes nodesBy;
-    secrets = builtins.fromJSON $secrets_json;
+    secrets = (flake.nixverse.getSecrets (builtins.fromJSON $secrets_json)).config;
   };
 in
 $expr

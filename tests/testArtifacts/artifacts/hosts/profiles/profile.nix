@@ -4,7 +4,7 @@ mkArtifact {
   name = "profile";
   outputs = {
     out = "public";
-    copy = "local";
+    copy = "build";
   };
   buildCommand = ''
     mkdir $out
