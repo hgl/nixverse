@@ -3,10 +3,10 @@
 # building, deploying and installing nodes do first, sourced by utils.sh.
 #
 # Nix writes a makefile with a target for each artifact (mkArtifactsMakefile
-# in output.nix), whose recipe runs artifacts_process with what it knows about
-# the artifact, and its commands in the environment. Make runs them in parallel,
-# each once the artifacts it interpolates are done, and skips those whose
-# dependency failed.
+# in output/artifacts.nix), whose recipe runs artifacts_process with what it
+# knows about the artifact, and its commands in the environment. Make runs them
+# in parallel, each once the artifacts it interpolates are done, and skips those
+# whose dependency failed.
 #
 # An output is public, private, secret, local or fs (see artifacts_path for
 # where each is kept). A secret one is encrypted to the master keys of the sops

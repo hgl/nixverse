@@ -297,16 +297,14 @@ let
             ;
         };
       }
-      // import ../../pkgs/nixverse/output.nix {
+      // import ../../pkgs/nixverse/output {
         inherit
           lib
           lib'
-          userLib
           inputs
           userFlakePath
           userNodes
           getUserInputs
-          getUserPkgs
           getUserArtifacts
           ;
       };
