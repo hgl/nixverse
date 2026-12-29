@@ -7,7 +7,6 @@ shopt -s inherit_errexit
 
 export PATH=@path@:$PATH
 default_parallel=10
-default_confirm_timeout=120
 
 cmd_help() {
 	if [[ -z ${1-} ]]; then
@@ -322,7 +321,8 @@ Options:
   --reboot                  deploy with nixos-rebuild boot, then reboot
   --confirm-timeout <sec>   seconds a remote node waits after activating to be
                             reached again before switching back to its previous
-                            system, 0 to not wait (default: $default_confirm_timeout)
+                            system, 0 to not wait (default: the node's
+                            deploy.confirmTimeout)
   -h, --help                show this help
 EOF
 }
@@ -336,7 +336,7 @@ cmd_node_deploy() {
 	local dryRun=false
 	local ephemeral=false
 	local reboot=false
-	local confirmTimeout=$default_confirm_timeout
+	local confirmTimeout=null
 	while true; do
 		case $1 in
 		--confirm-timeout)

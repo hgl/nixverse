@@ -49,6 +49,10 @@ in
         type = types.listOf types.nonEmptyStr;
         default = [ ];
       };
+      confirmTimeout = mkOption {
+        type = types.ints.unsigned;
+        default = 120;
+      };
     };
     users = mkOption {
       type = types.attrsOf (

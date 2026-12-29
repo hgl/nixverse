@@ -85,6 +85,9 @@ confirm_deploy() {
 			$sudo sh -c "'mkdir /run/nixverse-revert.decided && (systemctl stop nixverse-revert.service || true)'" ||
 			status=$?
 		if [[ $status = 0 ]]; then
+			# The deploy's shared connection may still lead to the node's old
+			# address, so don't let later commands reuse it.
+			ssh "$@" -O stop "$addr" 2>/dev/null || true
 			return
 		elif [[ $status != 255 ]]; then
 			echo >&2 "Reached $addr after deploying, but it had already started switching back to its previous system"
@@ -94,4 +97,25 @@ confirm_deploy() {
 	done
 	echo >&2 "Could not reach $addr within ${timeout}s after deploying, it switches back to its previous system by itself"
 	return 1
+}
+
+# switch_succeeded ADDR SUDO [SSH_ARG...] succeeds if the switch nixos-rebuild
+# started on ADDR after start_revert_timer did, waiting for it to end. It's for
+# when the connection that would have told was lost. SUDO is "sudo" or empty.
+switch_succeeded() {
+	local addr=$1
+	local sudo=$2
+	shift 2
+
+	# shellcheck disable=SC2086
+	ssh "$@" "$addr" $sudo sh -s <<'EOF'
+unit=nixos-rebuild-switch-to-configuration.service
+while systemctl is-active --quiet "$unit"; do
+	sleep 1
+done
+# The unit is gone once it ends, but systemd logs this message if it succeeded.
+journalctl --sync
+journalctl --quiet --since "@$(stat -c %Y /run/nixverse-revert)" \
+	UNIT="$unit" MESSAGE_ID=7ad2d189f7e94e70a38c781354912448 | grep -q .
+EOF
 }

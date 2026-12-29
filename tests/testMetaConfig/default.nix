@@ -33,8 +33,36 @@ let
         // args
       )
     )).command;
+  deployCommand =
+    confirmTimeout:
+    (builtins.head (
+      outputs.nixverse.getNodeDeployCommands {
+        nodeNames = [ "node0" ];
+        userFlakeSourcePath = userFlake.outPath;
+        nixversePath = "/nixverse";
+        dryRun = false;
+        ephemeral = false;
+        reboot = false;
+        inherit confirmTimeout;
+      }
+    )).command;
+  confirmsWithin =
+    timeout: command:
+    builtins.match ".*\nconfirm_deploy root@node0.example '' ${toString timeout} .*" command != null;
 in
 {
+  deploy-confirm-timeout-from-meta = {
+    expr = confirmsWithin 300 (deployCommand null);
+    expected = true;
+  };
+  deploy-confirm-timeout-from-option = {
+    expr = confirmsWithin 60 (deployCommand 60);
+    expected = true;
+  };
+  deploy-without-confirm = {
+    expr = builtins.match ".*confirm_deploy.*" (deployCommand 0) != null;
+    expected = false;
+  };
   node0 = {
     expr = {
       inherit (nodes.node0) type name;

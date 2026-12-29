@@ -219,6 +219,10 @@ Optional
   - **Type**: list of strings
   - **Default**: `[]`
   - **Example**: `[ "StrictHostKeyChecking=no" ]`
+- `deploy.confirmTimeout`
+  - How many seconds a remote NixOS node waits after activating its new system to be reached again before switching back to its previous one (see [Deploy Multiple Nodes in Parallel](#deploy-multiple-nodes-in-parallel)). Raise it for a node whose address can change when it activates, such as a router, so DNS has time to update. `0` turns this off.
+  - **Type**: unsigned integer
+  - **Default**: `120`
 - `users.<profile>.name`
   - The user name the Home Manager profile `<profile>` (i.e., `users/<profile>/` directories) is applied to on this node. See [Defining Home Manager Configurations](#defining-home-manager-configurations).
   - **Type**: string
@@ -1041,7 +1045,7 @@ Run `nixverse help` to learn about its usage.
 
 After you have specified the `deploy` meta configuration for the nodes you want to deploy with remote deployment values. You can run `nixverse nodes deploy <name>...`, where ` <name>...` can be one or more node or group names, and the result descendant nodes will be deployed in parallel.
 
-A remote NixOS node that activates its new system (a deploy without `--reboot` or `--dry-run`) switches back to its previous system by itself unless the deploy can reach it again afterwards, so a system that cuts off access undoes itself. Before activating, the deploy starts a unit on the node that waits, once the new system is active, for `--confirm-timeout` seconds (120 by default). The deploy then connects to the node anew, retrying until that time passes, and stops the unit. `--confirm-timeout 0` turns this off. Each node is confirmed on its own, so nodes deployed in parallel don't wait for each other. A deploy with `--reboot` relies on the boot loader instead, for example systemd-boot's boot counting, to fall back to the previous system.
+A remote NixOS node that activates its new system (a deploy without `--reboot` or `--dry-run`) switches back to its previous system by itself unless the deploy can reach it again afterwards, so a system that cuts off access undoes itself. Before activating, the deploy starts a unit on the node that waits, once the new system is active, for `deploy.confirmTimeout` seconds, or `--confirm-timeout` if given. The deploy then connects to the node anew, retrying until that time passes, and stops the unit. `--confirm-timeout 0` turns this off. If the deploy's own connection was lost while activating, whether activating succeeded is read from the node's journal. Each node is confirmed on its own, so nodes deployed in parallel don't wait for each other. A deploy with `--reboot` relies on the boot loader instead, for example systemd-boot's boot counting, to fall back to the previous system.
 
 ### Install NixOS and nix-darwin
 

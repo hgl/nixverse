@@ -528,6 +528,7 @@ in
             darwin = "sudo darwin-rebuild ${if dryRun then "build" else "switch"} ${common}";
           }
           .${node.meta.os};
+        timeout = if confirmTimeout != null then confirmTimeout else node.meta.deploy.confirmTimeout;
         # A remote node activating the new system now switches back to the
         # current one by itself unless the deploy can still reach it afterwards.
         # A reboot is covered by the boot loader instead.
@@ -538,15 +539,18 @@ in
             "switch"
             "test"
           ]
-          && confirmTimeout > 0;
-        confirmArgs = lib.concatStringsSep " " (
-          [
-            (lib.escapeShellArg node.meta.deploy.targetHost)
-            (lib.escapeShellArg (lib.optionalString node.meta.deploy.useRemoteSudo "sudo"))
-            (toString confirmTimeout)
-          ]
-          ++ sshOpts
-        );
+          && timeout > 0;
+        remoteArgs =
+          args:
+          lib.concatStringsSep " " (
+            [
+              (lib.escapeShellArg node.meta.deploy.targetHost)
+              (lib.escapeShellArg (lib.optionalString node.meta.deploy.useRemoteSudo "sudo"))
+            ]
+            ++ args
+            ++ sshOpts
+          );
+        confirmArgs = remoteArgs [ (toString timeout) ];
         # Once the new system is active, give the copied files the owners and
         # modes its tmpfiles rules declare. A reboot applies them by itself.
         applyTmpfiles =
@@ -589,6 +593,8 @@ in
                 "status=0"
                 "${rebuild} || status=$?"
                 "confirm_deploy ${confirmArgs}"
+                # Losing the connection while activating also fails the rebuild.
+                "[[ $status = 0 ]] || ! switch_succeeded ${remoteArgs [ ]} || status=0"
               ]
               ++ lib.optional applyTmpfiles "${tmpfiles} || status=$?"
               ++ [ "exit \"$status\"" ]
