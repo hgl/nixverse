@@ -27,7 +27,6 @@ let
           nodeNames = [ nodeName ];
           userFlakeSourcePath = userFlake.outPath;
           reboot = true;
-          lustrate = false;
           generateHardwareConfig = true;
         }
         // args
@@ -196,21 +195,6 @@ in
     expr =
       builtins.match ".*generate-hardware-config.*" (
         installCommand "args" { generateHardwareConfig = false; }
-      ) != null;
-    expected = false;
-  };
-  install-lustrate-generate-hw-config = {
-    expr =
-      builtins.match ".*nixos-generate-config.*" (installCommand "args" { lustrate = true; }) != null;
-    expected = true;
-  };
-  install-lustrate-no-generate-hw-config = {
-    expr =
-      builtins.match ".*nixos-generate-config.*" (
-        installCommand "args" {
-          lustrate = true;
-          generateHardwareConfig = false;
-        }
       ) != null;
     expected = false;
   };

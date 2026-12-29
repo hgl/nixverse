@@ -58,7 +58,6 @@ Install one or more nodes.
 
 Options:
   -p, --parallel <num>      number of nodes to install in parallel (default: 10)
-  --lustrate                install using lustrate
   --no-generate-hardware-config
                             do not generate the nodes' hardware-configuration.nix
   -h, --help                show this help
@@ -66,12 +65,11 @@ EOF
 }
 cmd_node_install() {
 	local args
-	args=$(getopt -n nixverse -o 'hp:' --long 'help,parallel:,no-reboot,lustrate,no-generate-hardware-config' -- "$@")
+	args=$(getopt -n nixverse -o 'hp:' --long 'help,parallel:,no-reboot,no-generate-hardware-config' -- "$@")
 	eval set -- "$args"
 	unset args
 
 	local parallel=$default_parallel
-	local lustrate=false
 	local reboot=true
 	local generate_hardware_config=true
 	while true; do
@@ -86,10 +84,6 @@ cmd_node_install() {
 			;;
 		--no-reboot)
 			reboot=false
-			shift
-			;;
-		--lustrate)
-			lustrate=true
 			shift
 			;;
 		--no-generate-hardware-config)
@@ -156,7 +150,6 @@ in
       inherit nodeNames;
       userFlakeSourcePath = "$flake";
 	  reboot = $reboot;
-      lustrate = $lustrate;
       generateHardwareConfig = $generate_hardware_config;
     }
   );
