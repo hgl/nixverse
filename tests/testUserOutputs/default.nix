@@ -22,14 +22,13 @@ in
     expr = {
       inherit (outputs) template legacyPackages;
       packages = outputs.packages;
-      makefileInputs = lib.mapAttrs (_: value: lib.length value) outputs.makefileInputs;
+      customPackages = lib.mapAttrs (_: value: lib.length value) outputs.customPackages;
       devShellPackages = lib.mapAttrs (
         _: packages: lib.sort builtins.lessThan (map (package: package.pname or package.name) packages)
       ) outputs.devShellPackages;
       apps = lib.mapAttrs (_: apps: {
         nixverse = apps.nixverse.type == "app" && builtins.isString apps.nixverse.program;
         default = apps.default.type == "app" && builtins.isString apps.default.program;
-        make = apps.make.type == "app" && builtins.isString apps.make.program;
       }) outputs.apps;
     };
     expected = {
@@ -72,9 +71,8 @@ in
       apps = lib.genAttrs systems (_: {
         nixverse = true;
         default = true;
-        make = true;
       });
-      makefileInputs = {
+      customPackages = {
         x86_64-linux = 3;
         aarch64-linux = 2;
       };

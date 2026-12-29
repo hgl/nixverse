@@ -140,7 +140,6 @@ let
     getSecrets
     getSecretsMakefile
     getFSEntries
-    userMakefile
     getNodeInstallCommands
     ;
   inputNames = lib.splitString " " "$*";
@@ -152,7 +151,6 @@ in
   "nodes.mk" = getNodesMakefile nodeNames;
   "secrets.mk" = getSecretsMakefile secretsNodeNames;
   fsEntries = getFSEntries nodeNames;
-  "user.mk" = userMakefile;
   "cmds.json" = builtins.toJSON (
     getNodeInstallCommands {
       inherit nodeNames;
@@ -178,16 +176,6 @@ EOF
 		-f <(fs_makefile <"$dir/fsEntries") \
 		"$@"
 
-	if [[ -e $flake/Makefile || -e $flake/private/Makefile ]]; then
-		nix run "$flake#make" -- -j $((nproc + 1)) -C "$flake" -f <(
-			cat <<EOF
-include $dir/user.mk
--include Makefile
--include private/Makefile
-EOF
-		) "$@"
-	fi
-
 	parallel-run "$parallel" "$dir/cmds.json"
 }
 
@@ -195,7 +183,7 @@ cmd_help_node_build() {
 	cat <<EOF
 Usage: nixverse node build [<option>...] <node>...
 
-Run one or more nodes' makefile and build the configurations.
+Build the configurations of one or more nodes.
 
 Options:
   -p, --parallel <num>      number of nodes to install in parallel (default: 10)
@@ -263,7 +251,6 @@ let
     getSecrets
     getSecretsMakefile
     getFSEntries
-    userMakefile
     getNodeBuildCommands
     ;
   inputNames = lib.splitString " " "$*";
@@ -275,7 +262,6 @@ in
   "nodes.mk" = getNodesMakefile nodeNames;
   "secrets.mk" = getSecretsMakefile secretsNodeNames;
   fsEntries = getFSEntries nodeNames;
-  "user.mk" = userMakefile;
   "cmds.json" = builtins.toJSON (
     getNodeBuildCommands nodeNames
   );
@@ -294,16 +280,6 @@ EOF
 		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
 		-f <(fs_makefile <"$dir/fsEntries") \
 		"$@"
-
-	if [[ -e $flake/Makefile || -e $flake/private/Makefile ]]; then
-		nix run "$flake#make" -- -j $((nproc + 1)) -C "$flake" -f <(
-			cat <<EOF
-include $dir/user.mk
--include Makefile
--include private/Makefile
-EOF
-		) "$@"
-	fi
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }
@@ -426,7 +402,6 @@ let
     getSecrets
     getSecretsMakefile
     getFSEntries
-    userMakefile
     getNodeDeployCommands
     ;
   inputNames = lib.splitString " " "$*";
@@ -438,7 +413,6 @@ in
   "nodes.mk" = getNodesMakefile nodeNames;
   "secrets.mk" = getSecretsMakefile secretsNodeNames;
   fsEntries = getFSEntries nodeNames;
-  "user.mk" = userMakefile;
   "cmds.json" = builtins.toJSON (
     getNodeDeployCommands {
       inherit nodeNames;
@@ -465,16 +439,6 @@ EOF
 		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
 		-f <(fs_makefile <"$dir/fsEntries") \
 		"$@"
-
-	if [[ -e $flake/Makefile || -e $flake/private/Makefile ]]; then
-		nix run "$flake#make" -- -j $((nproc + 1)) -C "$flake" -f <(
-			cat <<EOF
-include $dir/user.mk
--include Makefile
--include private/Makefile
-EOF
-		) "$@"
-	fi
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }
@@ -617,7 +581,6 @@ let
     getSecrets
     getSecretsMakefile
     getFSEntries
-    userMakefile
     getNodeRsyncCommands
     ;
   inputNames = lib.splitString " " "$*";
@@ -629,7 +592,6 @@ in
   "nodes.mk" = getNodesMakefile nodeNames;
   "secrets.mk" = getSecretsMakefile secretsNodeNames;
   fsEntries = getFSEntries nodeNames;
-  "user.mk" = userMakefile;
   "cmds.json" = builtins.toJSON (
     getNodeRsyncCommands nodeNames "$flake" "@out@"
   );
@@ -648,16 +610,6 @@ EOF
 		-f "$dir/nodes.mk" -f "$dir/secrets.mk" \
 		-f <(fs_makefile <"$dir/fsEntries") \
 		"$@"
-
-	if [[ -e $flake/Makefile || -e $flake/private/Makefile ]]; then
-		nix run "$flake#make" -- -j $((nproc + 1)) -C "$flake" -f <(
-			cat <<EOF
-include $dir/user.mk
--include Makefile
--include private/Makefile
-EOF
-		) "$@"
-	fi
 
 	parallel-run "$parallel" "$dir/cmds.json"
 }

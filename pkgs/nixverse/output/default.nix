@@ -35,28 +35,6 @@ let
 in
 {
   inherit getHostNames;
-  userMakefile = lib.concatLines (
-    lib.concatAttrValues (
-      lib.mapAttrs (
-        nodeName: node:
-        {
-          host = [
-            ".PHONY: nodes/${nodeName}"
-            "node_${nodeName}_os := ${node.meta.os}"
-            "node_${nodeName}_channel := ${node.meta.channel}"
-          ];
-          group = [
-            ".PHONY: nodes/${nodeName}"
-            "nodes/${nodeName}: ${
-              toString (map (descendantName: "nodes/${descendantName}") (lib.attrNames node.descendants))
-            }"
-            "group_${nodeName}_nodes := ${toString (lib.attrNames node.hosts)}"
-          ];
-        }
-        .${node.type}
-      ) nodes
-    )
-  );
 }
 // import ./node.nix {
   inherit

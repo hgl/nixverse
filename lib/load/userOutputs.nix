@@ -221,25 +221,13 @@ let
     map (
       system:
       let
-        pkgs = inputs.nixpkgs-unstable.legacyPackages.${system};
         nixverse = {
           type = "app";
           program = lib.getExe self.packages.${system}.nixverse;
         };
-        makefileInputsOutput = finalOutputs.makefileInputs or { };
-        makefileInputs =
-          if lib.isAttrs makefileInputsOutput && builtins.hasAttr system makefileInputsOutput then
-            makefileInputsOutput.${system}
-          else
-            [ ];
-        make = pkgs.callPackage (import ./packages/make.nix { inherit makefileInputs; }) { };
         nixverseApps = {
           inherit nixverse;
           default = nixverse;
-          make = {
-            type = "app";
-            program = lib.getExe make;
-          };
         };
         userApps = userOutputs.apps.${system} or { };
         appNameCollisions = lib.intersectAttrs nixverseApps userApps;

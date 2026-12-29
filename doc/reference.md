@@ -32,7 +32,7 @@ Table of Contents
    1. [Sops Secrets and Cascading](#sops-secrets-and-cascading)
    1. [Sharing a Secret between Nodes](#sharing-a-secret-between-nodes)
    1. [Encrypting and Decrypting Files](#encrypting-and-decrypting-files)
-   1. [Generating Secret Files with `Makefile`](#generating-secret-files-with-makefile)
+   1. [Generating Files with Artifacts](#generating-files-with-artifacts)
 1. [Private Configurations and Secrets](#private-configurations-and-secrets)
 1. [The `nixverse` Command Line Tool](#the-nixverse-command-line-tool)
    1. [Install the `nixverse` Command Line Tool](#install-the-nixverse-command-line-tool)
@@ -968,45 +968,78 @@ When you use `nixverse node deploy` and `nixverse node install` to deploy/instal
 
 The `sops-nix` module is automatically imported if the flake has its input. If a node's directory contains the `secrets/default.yaml` file, `sops.defaultSopsFile` points to it.
 
-### Generating Secret Files with `Makefile`
+### Generating Files with Artifacts
 
-You can probably generate any file you need with nix configuration directly, except for secrets. They have to be generated outside nix. A popular tool that can facilitate is that [GNU Make](https://www.gnu.org/software/make/).
+Some files have to be generated once and then kept, rather than rebuilt whenever they're needed, like keys and certificates. Define them as artifacts, in the `artifacts` directory of your flake or of a bundle. An artifact is written the way a package is, and can use the outputs of others:
 
-Nixverse internally uses GNU Make to generate node ssh host keys.
-
-If there is a `Makefile` in your flake directory, `nixverse node deploy` and `nixverse node install` will invoke it with `make` as part of the process, using non-group node names prefixed `nodes/` as the targets.
-
-When it calls your `Makefile`, a few things will be defined:
-
-- Each non-group node's name, prefixed with `nodes/`, is a phony target (e.g., `.PHONY: nodes/hgl`).
-- For each non-group node, `node_<name>_os`, `node_<name>_channel` are defined, with `<name>` being the node name.
-- For each group, `<name>_node_names` is defined, with `<name>` being the group name. It contains the group's all descendant node names, separated with spaces.
-
-When generating a secret, prefer generating the encrypted file in the `private` submodule, and then generate the cleartext file from it in the `build` directory. For a node secret file, generate the cleartext file in `build/nodes/<name>`, with `<name>` being the node name.
-
-Here is an example `Makefile` to illustrate the previous points:
-
-```Makefile
-# Specify the files to generate when a group is deployed
-$(foreach node_name,$(servers_node_names),$(eval \
-  nodes/$(node_name): private/nodes/servers/$(node_name)/ipsec-server.key
-))
-
-private/nodes/servers/%/ipsec-server.key: | private/nodes/servers/%
-	openssl ecparam -genkey \
-		-name prime256v1 \
-		-noout \
-		-out $@
-	nixverse secrets encrypt $< $@
-build/nodes/servers/%/ipsec-server.key: private/nodes/servers/%/ipsec-server.key | build/nodes/servers/%
-	nixverse secrets decrypt $< $@
-
-$(foreach node_name,$(servers_node_names),$(eval \
-  private/nodes/servers/$(node_name) \
-  build/nodes/servers/$(node_name) \
-)):
-	mkdir -p $@
+```nix
+# artifacts/ca.nix
+{ mkArtifact, openssl }:
+mkArtifact {
+  name = "ca";
+  outputs = {
+    key = "secret";
+    cert = "public";
+  };
+  nativeBuildInputs = [ openssl ];
+  buildCommand = ''
+    openssl req -x509 -newkey ed25519 -noenc -days 3650 -subj /CN=ca -keyout $key -out $cert
+  '';
+}
 ```
+
+```nix
+# artifacts/web-cert.nix
+{
+  mkArtifact,
+  openssl,
+  my,
+}:
+mkArtifact {
+  name = "web-cert";
+  outputs = {
+    key = "secret";
+    cert = "public";
+  };
+  nativeBuildInputs = [ openssl ];
+  buildCommand = ''
+    openssl req -x509 -newkey ed25519 -noenc -days 365 -subj /CN=web \
+      -CA ${my.artifacts.ca.cert.path} -CAkey ${my.artifacts.ca.key.path} \
+      -keyout $key -out $cert
+  '';
+  # Build it again when it expires within 30 days.
+  checkPhase = ''
+    openssl x509 -checkend $((30 * 86400)) -noout -in $cert
+  '';
+}
+```
+
+```nix
+# nodes/web-server/configuration.nix
+{ config, my, ... }:
+{
+  sops.secrets.web-key = my.artifacts.web-cert.key.sopsSecret;
+  services.nginx.virtualHosts."example.com" = {
+    onlySSL = true;
+    sslCertificate = my.artifacts.web-cert.cert.path;
+    sslCertificateKey = config.sops.secrets.web-key.path;
+  };
+}
+```
+
+Each output is one of these kinds:
+
+| Kind      | What it is                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public`  | A file or a directory, committed as it is.                                                                                                        |
+| `private` | The same, but in the `private` directory.                                                                                                         |
+| `secret`  | A file, committed encrypted to the master keys in `.sops.yaml`, and again for each node using it, to only that node.                              |
+| `local`   | A file or a directory for using locally, never committed.                                                                                         |
+| `fs`      | A directory laid out like a root file system, never committed. Its files are copied to the nodes that have it in `system.extraDependencies`. |
+
+An artifact without `outputs` has one named `out`, which is `private` if it's defined in the `private` directory, and `public` otherwise.
+
+`nixverse node build`, `deploy` and `install` first build the artifacts that are missing, whose definition changed, or whose `checkPhase` fails. `nixverse artifacts build` builds them on their own, by name or by the name of a directory under `artifacts`, and `nixverse artifacts gc` removes what's left of those no longer defined. The outputs are kept in `artifacts/results`, or in `private/artifacts/results` for all but the public ones if there is a `private` directory, so commit it.
 
 ## Private Configurations and Secrets
 
@@ -1014,7 +1047,7 @@ There are some configuration values that you probably don't want to expose to th
 
 Nixverse allows you to put all these private info in a private git repo, and then references it as a submodule at the `private` directory in the flake directory.
 
-The content of the submodule should replicate that of the outer flake directory thus allowing you to create private node/group configuration, packages, modules, bundles, `Makefile` etc. They will be deeply merged with the corresponding public ones with the private ones overriding the public ones.
+The content of the submodule should replicate that of the outer flake directory thus allowing you to create private node/group configuration, packages, modules, bundles, artifacts etc. They will be deeply merged with the corresponding public ones with the private ones overriding the public ones.
 
 Notice you can still refer to a private node configuration value, package or module etc from the public configuration, and the value will be used at the runtime. It's just the value or the content will not be visible to people who only has access to your public flake repo.
 
