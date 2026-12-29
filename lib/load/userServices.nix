@@ -55,7 +55,7 @@ let
             {
               key = "nixverse:service:${name}:${role}";
               _file = "${path}#roles.${role}";
-              imports = map (withService service role) defs;
+              imports = map (def: withService service role def) defs;
             };
         };
       rolesModule =

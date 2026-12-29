@@ -343,7 +343,7 @@ let
         // testArgs
         // {
           inherit runDarwinTest;
-          runNixOSTest = runNixOSTest dir;
+          runNixOSTest = test: runNixOSTest dir test;
         }
       ) path { };
       isModule =

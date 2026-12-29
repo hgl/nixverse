@@ -285,15 +285,17 @@
     ```
   */
   concatMapModuleGraphToAttrs =
-    f:
+    f: graph:
     let
       # Merged at once rather than one after another, which would copy the
       # growing set for each of a system's thousands of modules.
-      results = lib.concatMap (
-        module: lib.optionals (!module.disabled) ([ (f module) ] ++ results module.imports)
-      );
+      results =
+        modules:
+        lib.concatMap (
+          module: lib.optionals (!module.disabled) ([ (f module) ] ++ results module.imports)
+        ) modules;
     in
-    graph: lib.mergeAttrsList (results graph);
+    lib.mergeAttrsList (results graph);
 
   /**
     Returns the secret outputs of artifacts a host's configuration defines

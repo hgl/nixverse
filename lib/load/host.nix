@@ -14,16 +14,16 @@
 let
   hostName = rawNode.name;
   inherit (userNodes) nodes nodesBy;
-  node = nodes.${hostName};
+  host = nodes.${hostName};
   parent = if rawNode.parentName == null then null else nodes.${rawNode.parentName};
   ancestors = n: if n.parent == null then [ ] else ancestors n.parent ++ [ n.parent ];
   groupDirs = map (g: g.dir) (ancestors { inherit parent; });
   # What the host's meta configuration gets as `my`.
   metaMy = {
     lib = userLib;
+    node = host;
     inherit
       inputs'
-      node
       nodes
       nodesBy
       ;
@@ -118,7 +118,7 @@ let
       # 2. hardware-configuration.nix already uses lib.mkDefault and can
       #    conflict
       nixpkgs.hostPlatform = system;
-      networking.hostName = lib.mkDefault node.name;
+      networking.hostName = lib.mkDefault host.name;
       environment.systemPackages = [ pkgs.rsync ]; # for fs sync support
     };
   configuration = mkConfiguration {
@@ -244,6 +244,7 @@ let
     assert lib.assertMsg (n <= 1) "Both ${path} and ${lib.elemAt paths 1} exist, only one is allowed";
     if n == 0 then null else path;
   mkConfiguration =
+    args:
     {
       nixos = inputs'.nixpkgs.lib.nixosSystem;
       darwin =
@@ -253,7 +254,8 @@ let
           }, required by host ${hostName}";
         inputs'.nix-darwin.lib.darwinSystem;
     }
-    .${os};
+    .${os}
+      args;
   recursiveFindFiles =
     fileName:
     lib'.optionalPath "${userFlakePath}/nodes/${fileName}"

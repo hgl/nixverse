@@ -13,7 +13,7 @@ let
   };
   # Each check's derivation name, which some tests are named after what they
   # were given.
-  names = lib.mapAttrs (_: drv: drv.name);
+  names = drvs: lib.mapAttrs (_: drv: drv.name) drvs;
 in
 {
   # Every test, unused or not, apart from those that don't apply to the system.

@@ -34,16 +34,16 @@ let
   # The keys and files of each host's modules. Attribute names can't refer to
   # the store, and keys and files are only compared.
   nodeModuleKeys = lib.mapAttrs (
-    _:
+    _: graph:
     lib'.concatMapModuleGraphToAttrs (module: {
       ${builtins.unsafeDiscardStringContext (toString module.key)} = true;
-    })
+    }) graph
   ) graphs;
   nodeModuleFiles = lib.mapAttrs (
-    _:
+    _: graph:
     lib'.concatMapModuleGraphToAttrs (module: {
       ${builtins.unsafeDiscardStringContext (toString module.file)} = true;
-    })
+    }) graph
   ) graphs;
   # The files of each custom module, nixos or darwin. A module in
   # `modules/os` is both, with the same files.
@@ -74,18 +74,20 @@ in
     services = lib.mapAttrs (name: service: {
       roles = lib.mapAttrs (role: _: filterHostsByServiceRole name role) service.config.roles;
     }) userServices;
-    modules = lib.mapAttrs (_: filterHostsByModuleFiles) allModuleFiles;
+    modules = lib.mapAttrs (_: files: filterHostsByModuleFiles files) allModuleFiles;
     # `{ <name>.<output>.<hostName> = host; }` for each output each host uses,
     # merged.
-    artifacts = lib.zipAttrsWith (_: lib.zipAttrsWith (_: lib.mergeAttrsList)) (
-      lib.concatLists (
-        lib.mapAttrsToList (
-          hostName: host:
-          map (secret: { ${secret.name}.${secret.output}.${hostName} = host; }) (
-            lib'.getArtifactSecrets host.config
+    artifacts =
+      lib.zipAttrsWith (_: outputs: lib.zipAttrsWith (_: hosts: lib.mergeAttrsList hosts) outputs)
+        (
+          lib.concatLists (
+            lib.mapAttrsToList (
+              hostName: host:
+              map (secret: { ${secret.name}.${secret.output}.${hostName} = host; }) (
+                lib'.getArtifactSecrets host.config
+              )
+            ) hosts
           )
-        ) hosts
-      )
-    );
+        );
   };
 }
