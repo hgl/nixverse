@@ -63,8 +63,8 @@ in
   fsEntries = {
     expr = getFSEntries [ "node0" "groupNode0" ];
     expected = ''
-      node0,nodes/group0/nodes/sub0/nodes/node0,nodes/group0/nodes/sub0 nodes/group0
-      groupNode0,nodes/group0/nodes/groupNode0,nodes/group0
+      node0,nodes/group0/nodes/sub0/nodes/node0
+      groupNode0,nodes/group0/nodes/groupNode0
     '';
   };
 }

@@ -2,7 +2,6 @@
   lib,
   nodes,
   userFlakePath,
-  getGroupDirs,
 }:
 {
   validNodeName =
@@ -13,18 +12,7 @@
   getNodesMakefile =
     nodeNames: lib.concatLines (map (nodeName: "$(eval $(call DefineNode,${nodeName}))") nodeNames);
   getFSEntries =
-    nodeNames:
-    lib.concatLines (
-      map (
-        nodeName:
-        let
-          node = nodes.${nodeName};
-          # Leaf-to-root ancestor group dirs so closer groups override shallower ones.
-          groupDirs = getGroupDirs node;
-        in
-        "${nodeName},${node.dir},${toString groupDirs}"
-      ) nodeNames
-    );
+    nodeNames: lib.concatLines (map (nodeName: "${nodeName},${nodes.${nodeName}.dir}") nodeNames);
   getNodeInstallCommands =
     {
       nodeNames,

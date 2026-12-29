@@ -165,14 +165,14 @@ artifacts_stage() {
 	done
 }
 
-# artifacts_copy_fs HOST_NAME DIRS USES copies the files of the fs outputs USES,
+# artifacts_copy_fs HOST_NAME DIR USES copies the files of the fs outputs USES,
 # as ARTIFACT_NAME/OUTPUT, to build/nodes/HOST_NAME/fs, from where they're
-# copied to the host, in place of those it copied before. DIRS are the
-# directories of the host and of the groups it's in, which can have files for
-# the host too.
+# copied to the host, in place of those it copied before. The directory DIR of
+# the host, and those of the groups it's in, can have files for the host too.
 artifacts_copy_fs() {
 	local host_name=$1
-	local dirs=$2
+	local dirs
+	dirs=$(node_dirs "$2")
 	local uses=$3
 
 	local fs=$ARTIFACTS_FLAKE/build/nodes/$host_name/fs

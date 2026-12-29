@@ -14,7 +14,7 @@ build_secrets() {
 		umask a=,u=rw
 		eval_flake --write "$flake" <<EOF
 let
-  inherit (flake.nixverse) lib getSecrets;
+  inherit (flake.nixverse) getSecrets;
   secrets = getSecrets (builtins.fromJSON $secrets_json);
 in
 {

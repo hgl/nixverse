@@ -2,20 +2,14 @@
 # Functions for the files copied to nodes, sourced by utils.sh.
 
 fs_makefile() {
-	local node_name node_dir group_dirs group_dir entries entry dir fs_dir \
+	local node_name node_dir dir fs_dir \
 		src out ssh_host_key files secrets subdirs subdir
 	declare -A files secrets subdirs
-	while IFS=, read -r node_name node_dir group_dirs; do
-		entries=("$node_dir")
-		for group_dir in $group_dirs; do
-			entries+=("$group_dir")
-		done
-
+	while IFS=, read -r node_name node_dir; do
 		files=()
 		secrets=()
 		subdirs=()
-		for entry in "${entries[@]}"; do
-			read -r dir <<<"$entry"
+		for dir in $(node_dirs "$node_dir"); do
 			for fs_dir in "private/$dir/secrets/fs" "$dir/secrets/fs"; do
 				if [[ ! -d "$fs_dir" ]]; then
 					continue

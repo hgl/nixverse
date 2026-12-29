@@ -9,9 +9,6 @@
 }:
 let
   inherit (userNodes) nodes;
-  # The directories of the groups a node is in, the closest first.
-  getGroupDirs =
-    node: if node.parent == null then [ ] else [ node.parent.dir ] ++ getGroupDirs node.parent;
   getHostNames =
     nodeNames:
     lib.attrNames (
@@ -41,7 +38,6 @@ in
     lib
     nodes
     userFlakePath
-    getGroupDirs
     ;
 }
 // import ./secrets.nix { inherit lib nodes; }
@@ -53,7 +49,6 @@ in
     userNodes
     getUserInputs
     getUserArtifacts
-    getGroupDirs
     getHostNames
     ;
 }

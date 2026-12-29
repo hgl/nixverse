@@ -5,7 +5,6 @@
   userNodes,
   getUserInputs,
   getUserArtifacts,
-  getGroupDirs,
   getHostNames,
 }:
 let
@@ -236,12 +235,7 @@ in
       ${"\t"}artifacts_stage
       ${lib.concatMapStrings (
         hostName:
-        let
-          host = nodes.${hostName};
-        in
-        "\tartifacts_copy_fs ${hostName} ${words ([ host.dir ] ++ getGroupDirs host)} ${
-          words hostFSOutputs.${hostName}
-        }\n"
+        "\tartifacts_copy_fs ${hostName} ${word nodes.${hostName}.dir} ${words hostFSOutputs.${hostName}}\n"
       ) hostNames}
       ${lib.concatStringsSep "\n" (lib.mapAttrsToList rule leafArtifacts)}'';
 }

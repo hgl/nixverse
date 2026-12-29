@@ -6,6 +6,8 @@ shopt -s inherit_errexit
 
 # shellcheck source=utils/secrets.sh
 . "${BASH_SOURCE[0]%/*}/utils/secrets.sh"
+# shellcheck source=utils/node.sh
+. "${BASH_SOURCE[0]%/*}/utils/node.sh"
 # shellcheck source=utils/fs.sh
 . "${BASH_SOURCE[0]%/*}/utils/fs.sh"
 # shellcheck source=utils/nix.sh
